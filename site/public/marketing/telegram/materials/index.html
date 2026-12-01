@@ -69,8 +69,8 @@
 
   <section id="t-m">
     <div class="grid">
-      <div class="card"><h2>Материалы <small>ссылка — для выбранного бота</small></h2>
-        <label class="hint bot-picker">Бот для ссылок: <select id="botsel"></select></label>
+      <div class="card"><h2>Материалы <small>ссылки ведут в Поток</small></h2>
+        <label class="hint bot-picker">Бот для ссылок: <select id="botsel"><option value="PotokGitelmanabot">Поток Гительмана (@PotokGitelmanabot)</option></select></label>
         <input type="search" class="srch" id="mq" placeholder="Поиск по названию, ключу, примечанию, тексту или файлу">
         <div class="wrap" id="mlist"><p class="empty">загрузка…</p></div></div>
       <div class="card" id="mcard"><h2 id="mf-title">Новый материал</h2>
@@ -224,10 +224,9 @@ mf.text.oninput = function(){ var n = mf.text.value.length, el = document.getEle
 function fillPolls(){
   mf.poll_key.innerHTML = polls.map(function(p){ return '<option value="' + esc(p.key) + '">' + esc(p.title || p.key) + '</option>'; }).join("") || '<option value="">сначала создайте опрос</option>';
 }
-// У ботов с «метка = материал» (Поток, Таня) ссылка короткая, как в постах канала; у остальных — file_<ключ>.
+// Поток распознаёт ключ материала без префикса file_.
 function link(key){
-  var b = document.getElementById("botsel").value, bot = bots.find(function(x){ return x.key === b; });
-  return b ? "https://t.me/" + b + "?start=" + (bot && bot.tag_materials ? "" : "file_") + key : "(бот ещё не подключён к движку)";
+  return "https://t.me/PotokGitelmanabot?start=" + encodeURIComponent(key);
 }
 var editingRow = null;
 function editMaterial(m, scroll){
@@ -370,12 +369,10 @@ function loadLists(){
 }
 
 get("bots").then(function(j){
-  bots = (j.rows || []).filter(function(b){ return b.connected && b.status === "ours"; });   // ссылки на материалы работают только у ботов на движке
-  // Первым — бот Потока (основная выдача материалов), подпись «Название (@имя)».
+  bots = (j.rows || []).filter(function(b){ return b.connected && b.status === "ours"; });
+  // В настройках стандартных кнопок ботов первым показываем Поток.
   bots.sort(function(a, b){ return (b.key === "PotokGitelmanabot") - (a.key === "PotokGitelmanabot") || String(a.title || a.key).localeCompare(String(b.title || b.key)); });
-  document.getElementById("botsel").innerHTML = bots.length ? bots.map(function(b){ return '<option value="' + esc(b.key) + '">' + esc((b.title || b.key) + " (@" + b.key + ")") + '</option>'; }).join("") : '<option value="">нет подключённых ботов</option>';
   document.getElementById("stamp").textContent = bots.length + " бот(ов) на движке";
-  document.getElementById("botsel").onchange = function(){ loadMaterials(); };
   document.getElementById("dbbot").innerHTML = bots.map(function(b){ return '<option value="' + esc(b.key) + '"' + (b.key === "PotokGitelmanabot" ? " selected" : "") + '>' + esc((b.title || b.key) + " (@" + b.key + ")") + '</option>'; }).join("");
   dbLoad();
   loadPolls().then(function(){ loadMaterials(); editMaterial(null); editPoll(null); });
