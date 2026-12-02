@@ -32,6 +32,9 @@ async function fixture({rawFailure=false,fail=()=>false}={}){
    else if(path==='broadcasts/test'){
     if(rawFailure)return {ok:false,status:500,text:async()=> 'error code: 1042\n'};
     campaign.status='tested';data={ok:true,bots:6};
+   }else if(path==='broadcasts/count')data={total:4477};
+   else if(path==='broadcasts/start'){
+    campaign.status='scheduled';data={ok:true,total:4477};
    }else throw Error('Unexpected request '+path);
    return {ok:true,status:200,text:async()=>JSON.stringify(data)};
   }};
@@ -104,4 +107,38 @@ test('opening a normal broadcast after a saved audience restores its original bo
  const normal={...f.campaign,bot:'one',segment:JSON.stringify({bot:'one',phone:'no',rules:'anna'})};
  f.context.edit(normal);assert.equal(f.form.audience.value,'');assert.equal(f.form.bot.disabled,false);assert.equal(f.form.bot.value,'one');
  assert.equal(f.form.phone.value,'no');assert.equal(f.form.rules.checked,true);assert.equal(f.element('audience-filters').hidden,false);
+});
+test('launch checks the saved audience and requires the exact count in the existing form', async () => {
+  const f = await fixture();
+  f.campaign.status='tested';
+  f.open();
+  assert.equal(f.element('start').disabled, false);
+  await f.element('start').onclick();
+  assert.equal(f.element('launch-confirm').hidden, false);
+  assert.match(f.element('launch-total').textContent, /4\s477/);
+  assert.deepEqual(f.calls.find(call => call.path==='broadcasts/count').body.segment, {audience,bot:'__client_bot__'});
+  const input=f.element('launch-number');
+  input.value='2 987';
+  input.oninput();
+  await f.element('launch-send').onclick();
+  assert.ok(!f.calls.some(call => call.path==='broadcasts/start'));
+  input.value='4 477';
+  input.oninput();
+  f.form.listeners.input({target:input});
+  await f.element('launch-send').onclick();
+  assert.deepEqual(f.calls.find(call => call.path==='broadcasts/start').body, {id:6,confirm:4477});
+  assert.equal(f.element('start').disabled, true);
+});
+test('edits after the test close confirmation and explain how to unlock launch', async () => {
+  const f = await fixture();
+  f.campaign.status='tested';
+  f.open();
+  await f.element('start').onclick();
+  f.change('Правка после теста');
+  assert.equal(f.element('launch-confirm').hidden, true);
+  assert.equal(f.element('start').disabled, true);
+  assert.equal(f.element('launch-hint').hidden, false);
+  assert.match(f.element('launch-hint').textContent,/отправьте тест ещё раз/);
+  await f.element('launch-send').onclick();
+  assert.ok(!f.calls.some(call => call.path==='broadcasts/start'));
 });

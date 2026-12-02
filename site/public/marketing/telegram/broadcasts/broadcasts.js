@@ -122,7 +122,20 @@ function showPhoto(){
   document.getElementById("photo-st").textContent = photoR2 ? "✓ картинка прикреплена" : "";
   document.getElementById("photo-x").hidden = !photoR2; preview();
 }
-f.addEventListener("input", function(e){ formDirty=true;setState(cur); if (["title", "text", "date_from", "date_to"].indexOf(e.target.name) < 0) recount(); eta(); });
+var launchPanel=document.getElementById("launch-confirm"), launchNumber=document.getElementById("launch-number");
+var launchSend=document.getElementById("launch-send"), launchTotal=null;
+function closeLaunch(){
+  launchPanel.hidden=true;
+  launchTotal=null;
+  launchNumber.value="";
+  launchSend.disabled=true;
+}
+f.addEventListener("input", function(e){
+  if(e.target===launchNumber)return;
+  formDirty=true;setState(cur);
+  if (["title", "text", "date_from", "date_to"].indexOf(e.target.name) < 0) recount();
+  eta();
+});
 f.material.onchange = function(){ document.getElementById("textbox").hidden = !!f.material.value; };
 function setState(b){
   var editable=!b || ["draft","tested"].indexOf(b.status)>=0;
@@ -132,9 +145,15 @@ function setState(b){
   document.getElementById("new").disabled=!!formBusy;
   document.getElementById("test").disabled=formBusy || !editable || !ready;
   document.getElementById("test").textContent=formBusy==="test" ? "Отправляем тест…" : !b||formDirty ? "Сохранить и отправить тест" : "Тест себе в Telegram";
-  document.getElementById("start").disabled=formBusy || !b || formDirty || b.status!=="tested";
+  var canStart=!!b && !formDirty && b.status==="tested";
+  document.getElementById("start").disabled=!!formBusy || !canStart;
+  var hint=document.getElementById("launch-hint");
+  hint.hidden=!b || b.status!=="tested" || !formDirty;
+  hint.textContent=hint.hidden ? "" : "После теста есть правки. Сохраните их и отправьте тест ещё раз, чтобы открыть запуск.";
+  if(!canStart)closeLaunch();
 }
 function edit(b){
+  closeLaunch();
   cur = b || null; formDirty=false; f.reset();f.bot.disabled=false; document.getElementById("btns").innerHTML = ""; lastCount = null; photoR2 = ""; photoUrl = "";
   if (b) {
     var s = JSON.parse(b.segment || "{}"), c = JSON.parse(b.content || "{}");
@@ -148,6 +167,7 @@ function edit(b){
   audienceMode();f.material.onchange(); setState(b); recount(); showPhoto();
 }
 function beginAction(action, message){
+  closeLaunch();
   formBusy=action;
   setState(cur);
   say("mid",message);
@@ -156,7 +176,7 @@ function endAction(){ formBusy=false; setState(cur); }
 async function saveDraft(){
   var data=body();
   var saved=await post("broadcasts",data);
-  cur={id:saved.id,title:data.title,status:"draft"};
+  cur={id:saved.id,title:data.title,status:"draft",segment:JSON.stringify(data.segment)};
   data.id=saved.id;
   formDirty=JSON.stringify(data)!==JSON.stringify(body());
   setState(cur);
@@ -199,15 +219,41 @@ document.getElementById("test").onclick=async function(){
 };
 document.getElementById("start").onclick=async function(){
   if(formBusy || !cur || formDirty || cur.status!=="tested")return;
-  var v=prompt("Запуск рассылки «"+cur.title+"».\nВведите число получателей, чтобы подтвердить:");if(v==null)return;
+  beginAction("count","Проверяем число получателей…");
+  try{
+    var result=await post("broadcasts/count",{segment:JSON.parse(cur.segment)});
+    if(formDirty){ say("mid","Настройки изменились. Сохраните их и отправьте тест ещё раз."); return; }
+    if(!(result.total>0)){ say("bad","В сохранённом сегменте нет получателей."); return; }
+    launchTotal=result.total;
+    document.getElementById("launch-total").textContent="Получателей по сохранённым настройкам — "+n(launchTotal)+".";
+    document.getElementById("msgs").textContent="";
+    launchPanel.hidden=false;
+    launchNumber.focus();
+  }catch(error){
+    say("bad","Проверка числа получателей. "+errorText(error));
+  }finally{ endAction(); }
+};
+function validLaunchNumber(){
+  var value=launchNumber.value.replace(/\s/g,"");
+  return launchTotal!==null && /^\d+$/.test(value) && Number(value)===launchTotal;
+}
+launchNumber.oninput=function(){ launchSend.disabled=!validLaunchNumber(); };
+document.getElementById("launch-cancel").onclick=closeLaunch;
+launchSend.onclick=async function(){
+  if(formBusy || launchPanel.hidden || !validLaunchNumber() || !cur || formDirty || cur.status!=="tested")return;
+  var confirmed=launchTotal;
   beginAction("start","Запускаем рассылку…");
   try{
-    var result=await post("broadcasts/start",{id:cur.id,confirm:Number(v)});
+    var result=await post("broadcasts/start",{id:cur.id,confirm:confirmed});
     cur.status="scheduled";
     say("ok","Запущено: "+n(result.total)+" получателей, уходит порциями в рамках расписания.");
   }catch(error){
     say("bad",error.name==="TypeError" ? "Связь со Штабом прервалась. Проверьте статус рассылки в списке перед повторным запуском." : errorText(error));
   }finally{ endAction(); refreshHistory(); }
+};
+launchNumber.onkeydown=function(event){
+  if(event.key==="Enter"){ event.preventDefault(); launchSend.onclick(); }
+  if(event.key==="Escape"){ closeLaunch(); document.getElementById("start").focus(); }
 };
 function load(){
   return get("broadcasts").then(function(j){
