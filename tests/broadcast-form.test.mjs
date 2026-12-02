@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('../site/public/marketing/telegram/broadcasts/broadcasts.js',import.meta.url),'utf8');
 const audience='06cfe72b-1482-4495-9411-e19f0da4de5f';
-async function fixture({rawFailure=false}={}){
+async function fixture({rawFailure=false,fail=()=>false}={}){
  const nodes=new Map(),calls=[];
  function element(id){
   if(nodes.has(id))return nodes.get(id);
@@ -24,6 +24,7 @@ async function fixture({rawFailure=false}={}){
   esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),iso:d=>d.toISOString().slice(0,10),dmy:()=>'',
   fetch:async(url,options={})=>{
    const path=url.replace('/api/tgbots-admin/',''),body=options.body?JSON.parse(options.body):null;calls.push({path,body});let data;
+   if(fail(path,body))throw new TypeError('Failed to fetch');
    if(path==='bots')data={rows:[{key:'one',connected:true}]};else if(path==='lists'||path==='materials')data={rows:[]};
    else if(path==='crm-audiences')data={rows:[{id:audience,title:'Первая линия',state:'ready',stats:{ready:392}}]};
    else if(path==='broadcasts'&&!body)data={allowed:['one'],rows:[campaign]};
@@ -56,6 +57,47 @@ test('migrated draft preserves text, button and schedule in the existing form; t
 });
 test('plain-text transport failures are visible as connection errors and never unlock launch',async()=>{
  const f=await fixture({rawFailure:true});f.open();await f.element('test').onclick();assert.ok(f.element('msgs').innerHTML.includes('1042'));assert.ok(!f.element('msgs').innerHTML.includes('Unexpected token'));assert.equal(f.element('start').disabled,true);
+});
+test('a disconnected draft save keeps the form and can be retried', async () => {
+  let offline = true;
+  const f = await fixture({fail: (path, data) => offline && path === 'broadcasts' && !!data});
+  f.form.bot.value = 'one';
+  f.form.title.value = 'Новая рассылка';
+  f.change('Текст ещё в форме');
+  await f.element('test').onclick();
+  assert.match(f.element('msgs').innerHTML, /Сохранение черновика.*Связь со Штабом прервалась/);
+  assert.equal(f.form.text.value, 'Текст ещё в форме');
+  assert.equal(f.element('test').disabled, false);
+  assert.equal(f.element('start').disabled, true);
+  assert.ok(!f.calls.some(call => call.path === 'broadcasts/test'));
+  offline = false;
+  await f.element('test').onclick();
+  assert.equal(f.element('start').disabled, false);
+});
+test('the saved draft and test survive a failed refresh of the campaign list', async () => {
+  let offline = false;
+  const f = await fixture({fail: (path, data) => offline && path === 'broadcasts' && !data});
+  f.open();
+  f.change('Изменённый текст');
+  offline = true;
+  await f.element('test').onclick();
+  assert.deepEqual(f.calls.filter(call => call.body).map(call => call.path), ['broadcasts','broadcasts/test']);
+  assert.match(f.element('msgs').innerHTML, /Тест отправлен/);
+  assert.equal(f.form.text.value,'Изменённый текст');
+  assert.equal(f.element('start').disabled, false);
+});
+test('a disconnected test can be retried using the already saved draft', async () => {
+  let offline = true;
+  const f = await fixture({fail: path => offline && path === 'broadcasts/test'});
+  f.open();
+  f.change('Текст для повторного теста');
+  await f.element('test').onclick();
+  assert.match(f.element('msgs').innerHTML, /Черновик сохранён.*Отправка теста/);
+  assert.equal(f.element('start').disabled, true);
+  offline = false;
+  await f.element('test').onclick();
+  assert.deepEqual(f.calls.filter(call => call.body).map(call => call.path), ['broadcasts','broadcasts/test','broadcasts/test']);
+  assert.equal(f.element('start').disabled, false);
 });
 test('opening a normal broadcast after a saved audience restores its original bot and filters',async()=>{
  const f=await fixture();f.open();assert.equal(f.form.bot.disabled,true);

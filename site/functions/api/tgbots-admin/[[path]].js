@@ -30,9 +30,15 @@ async function forward(request, env, path, user) {
   }
   const target = path === "crm-audiences" || path.startsWith("crm-audiences/")
     ? "https://tg-l1-campaigns.gitelmanteam.workers.dev" : (env.TG_CORE_URL || CORE);
-  const r = await fetch(`${target}/api/admin/${path}${url.search}`, {
-    method: request.method, headers, body: request.method === "POST" ? request.body : undefined,
-  });
+  let r;
+  try {
+    r = await fetch(`${target}/api/admin/${path}${url.search}`, {
+      method: request.method, headers, body: request.method === "POST" ? request.body : undefined,
+    });
+  } catch (error) {
+    console.warn("shtab.tgbots.connection_failed", { path, method: request.method, type: error.name });
+    return bad("Связь с движком ботов прервалась. Попробуйте ещё раз.", 502);
+  }
   return new Response(r.body, { status: r.status, headers: { "Content-Type": r.headers.get("content-type") || "application/json", "Cache-Control": "no-store" } });
 }
 

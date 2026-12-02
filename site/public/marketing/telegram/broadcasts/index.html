@@ -48,7 +48,7 @@
   <div class="stamp" id="stamp">—</div>
 </header>
 <main>
-  <div id="msgs"></div>
+  <div id="msgs" aria-live="polite"></div>
   <div class="msg mid" id="guard"></div>
   <div class="grid">
     <div class="card">
@@ -109,7 +109,7 @@
         </div>
 
         <div class="acts">
-          <button class="btn ghost" type="submit">Сохранить черновик</button>
+          <button class="btn ghost" type="submit" id="save">Сохранить черновик</button>
           <button class="btn ghost" type="button" id="test" disabled>Тест себе в Telegram</button>
           <button class="btn" type="button" id="start" disabled>Запустить…</button>
           <button class="btn ghost" type="button" id="new">Новая</button>
