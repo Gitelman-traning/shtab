@@ -309,7 +309,7 @@ function editMaterial(m, scroll){
   document.getElementById("subwrap").open = !!(m && m.sub_channel); document.getElementById("fuwrap").open = !!(m && m.followups);
   mf.text.oninput(); syncCond(); subSum(); fuSum();
   lastDeliveryMode = postEditor && m?.delivery_mode === "post" ? "post" : "file";
-  deliveryChoices = { file: lastDeliveryMode === "file" ? mf.active.checked : false, post: !!m?.active };
+  deliveryChoices = { file: lastDeliveryMode === "file" ? mf.active.checked : false, post: m ? !!m.active : true };
   mf.delivery_mode.value = lastDeliveryMode;
   if (postEditor) postEditor.load(m?.post_delivery);
   deliveryMode();

@@ -10,7 +10,6 @@ function createPostEditor(schema, api, say) {
       <div id="pd-qualification">
         <label for="pd-intro">Вступление к первому вопросу</label><textarea id="pd-intro"></textarea>
         <details><summary>Вопросы и переходы</summary><div id="pd-questions"></div></details>
-        <p class="hint bad" id="pd-draft"></p>
       </div>
     </section>
     <section class="post-step">
@@ -59,7 +58,6 @@ function createPostEditor(schema, api, say) {
     <div id="pd-preview-content"></div>`;
 
   const questions = new Map(schema.questions.map(q => [q.id, q]));
-  const unresolved = schema.questions.some(q => q.answers.some(a => a.next === "unconfirmed"));
   const tabs = [...preview.querySelectorAll("[data-post-tab]")];
   const fieldKeys = Object.keys(schema.defaults).filter(key => key !== "cover");
   const history = [];
@@ -92,8 +90,7 @@ function createPostEditor(schema, api, say) {
     for (const answer of q.answers) {
       const option = node("div", null, "post-option");
       editorField(option, `pd-a-${answer.id}`, answer.label, false);
-      option.append(node("div", answer.next === "unconfirmed" ? "Переход пока не задан" :
-        questions.get(answer.next)?.title || "Квалификация завершена", "hint"));
+      option.append(node("div", questions.get(answer.next)?.title || "Проверка подписки", "hint"));
       section.append(option);
     }
     get("pd-questions").append(section);
@@ -166,8 +163,6 @@ function createPostEditor(schema, api, say) {
         render();
       }));
       section.append(buttons);
-    } else if (questionId === "unconfirmed") {
-      section.append(node("p", "Для этого ответа продолжение пока не задано.", "hint bad"));
     } else {
       section.append(node("p", "Квалификация завершена.", "hint"));
     }
@@ -219,9 +214,6 @@ function createPostEditor(schema, api, say) {
       ? "Сократите подпись до 1024 знаков или отправьте обложку отдельно."
       : `${value("first").length} / ${limit} знаков`;
     warning.classList.toggle("bad", value("first").length > limit);
-    const draft = get("pd-draft");
-    draft.hidden = !unresolved;
-    draft.textContent = unresolved ? "Для эксперта и коуча пока не заданы переходы. С квалификацией этот сценарий можно сохранить как черновик." : "";
     render();
   }
   function selectFile(file) {
@@ -257,7 +249,6 @@ function createPostEditor(schema, api, say) {
   };
   async function settings(active) {
     const config = read();
-    if (active && config.qualify && unresolved) throw new Error("Чтобы сохранить черновик, снимите отметку «активен». Для запуска с квалификацией нужны два перехода.");
     if (active && !config.post) throw new Error("Укажите ссылку на пост с файлом");
     if ((coverFile || coverKey) && !config.separate && config.first.length > 1024) throw new Error("Сократите подпись до 1024 знаков или отправьте обложку отдельно");
     if (coverFile) {
