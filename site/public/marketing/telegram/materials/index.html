@@ -125,8 +125,8 @@
           <label><input type="checkbox" name="default_buttons" checked> добавить стандартные кнопки бота <span class="hint">(YouTube, журнал — настраиваются ниже)</span></label>
           </div>
           <section class="post-step" id="post-preview" hidden></section>
-          <label><input type="checkbox" name="active" checked> активен (ссылка работает)</label>
-          <div class="acts"><button class="btn" type="submit">Сохранить</button><button class="btn ghost" type="button" id="mnew">Новый</button><button class="btn ghost" type="button" id="mcancel" hidden>Отменить правку</button></div>
+          <label><input type="checkbox" name="active" checked> <span id="material-active-label">активен (ссылка работает)</span></label>
+          <div class="acts"><button class="btn" type="submit" id="material-save">Сохранить</button><button class="btn ghost" type="button" id="mnew">Новый</button><button class="btn ghost" type="button" id="mcancel" hidden>Отменить правку</button></div>
         </form>
         <div id="mlink"></div>
       </div>
@@ -262,6 +262,15 @@ function isPostDraft(m){
 }
 var editingRow = null;
 var postEditor = null, deliveryChoices, lastDeliveryMode;
+function updateSaveLabel() {
+  var label = "Сохранить";
+  if (mf.delivery_mode.value === "post") {
+    if (!mf.active.checked) label = "Сохранить черновик";
+    else if (editingRow?.delivery_mode !== "post" || !editingRow.active) label = "Сохранить и активировать";
+  }
+  document.getElementById("material-save").textContent = label;
+}
+mf.active.onchange = updateSaveLabel;
 function deliveryMode() {
   var mode = mf.delivery_mode.value;
   var postMode = mode === "post";
@@ -277,6 +286,8 @@ function deliveryMode() {
   document.getElementById("followup-help").textContent = postMode
     ? "Через сколько минут после успешной отправки ссылки прислать текст, другой материал или опрос."
     : "Через сколько минут после файла и что прислать: текст, другой материал или опрос.";
+  document.getElementById("material-active-label").textContent = postMode ? "Активировать при сохранении" : "активен (ссылка работает)";
+  updateSaveLabel();
 }
 mf.delivery_mode.onchange = function(){
   deliveryChoices[lastDeliveryMode] = mf.active.checked;
@@ -309,8 +320,9 @@ function editMaterial(m, scroll){
   document.getElementById("subwrap").open = !!(m && m.sub_channel); document.getElementById("fuwrap").open = !!(m && m.followups);
   mf.text.oninput(); syncCond(); subSum(); fuSum();
   lastDeliveryMode = postEditor && m?.delivery_mode === "post" ? "post" : "file";
-  deliveryChoices = { file: lastDeliveryMode === "file" ? mf.active.checked : false, post: m ? !!m.active : true };
+  deliveryChoices = { file: lastDeliveryMode === "file" ? mf.active.checked : false, post: true };
   mf.delivery_mode.value = lastDeliveryMode;
+  mf.active.checked = deliveryChoices[lastDeliveryMode];
   if (postEditor) postEditor.load(m?.post_delivery);
   deliveryMode();
   // Форма под длинным списком (или справа вверху) — без прокрутки кажется, что «изменить» не сработало.
@@ -328,14 +340,14 @@ mf.onsubmit = async function(e){
   if (editingRow && (editingRow.list_key || "") !== (body.list_key || "") && !confirm("Сменить список? Счётчик «получили» начнётся заново, прежние люди останутся в старом списке.")) return;
   if (postEditor) body.delivery_mode = mf.delivery_mode.value;
   if (body.delivery_mode === "post") {
-    var save = mf.querySelector('button[type="submit"]');
+    var save = document.getElementById("material-save");
     if (save.disabled) return;
     save.disabled = true;
     try {
       body.post_delivery = await postEditor.settings(body.active);
       var saved = await post("materials", body);
       if (!saved.ok) throw new Error(saved.error || "Сценарий не сохранился");
-      say(true, body.active ? "Сохранено" : "Черновик сценария сохранён");
+      say(true, body.active ? "Материал активен. Ссылка работает." : "Черновик сценария сохранён");
       return loadMaterials(body.key);
     } catch (error) {
       say(false, error.message);
