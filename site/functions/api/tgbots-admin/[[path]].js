@@ -8,10 +8,10 @@ import { bad, canRead, canView, canEdit, audit } from "../_lib.js";
 
 const SECTION = "marketing.telegram";
 const CORE = "https://tg-bots-core.gitelmanteam.workers.dev";
-const WRITE = new Set(["materials", "material-file", "polls", "delete",
+const WRITE = new Set(["materials", "material-file", "post-cover", "polls", "delete",
   "broadcasts", "broadcasts/count", "broadcasts/test", "broadcasts/start", "broadcasts/stop", "broadcasts/resume",
   "templates", "templates/preview", "launches", "launch-circle", "launch-circle-request", "broadcast-photo", "bot-buttons"]);
-const READ = new Set(["materials", "polls", "lists", "bots", "broadcasts", "templates", "launches", "analytics", "manager-delivery"]);
+const READ = new Set(["materials", "post-cover", "polls", "lists", "bots", "broadcasts", "templates", "launches", "analytics", "manager-delivery"]);
 
 async function forward(request, env, path, user) {
   const url = new URL(request.url);

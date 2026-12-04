@@ -43,6 +43,21 @@
 .f details>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--dim);margin-top:12px}
 #mcard.editing{border-color:var(--gold-b)}
 @media (max-width:560px){.furow .top{grid-template-columns:70px 1fr 32px}.furow .top input[type=text]{grid-column:1/-1;grid-row:2}}
+.post-step{margin:20px 0 0;padding-top:14px;border-top:1px solid var(--line)}
+.post-step h3{font-size:14px;margin:0 0 10px}
+.post-step img,#post-preview img{display:block;max-width:100%;max-height:230px;object-fit:contain;border-radius:8px}
+.post-step img[hidden],#post-preview[hidden],#post-fields[hidden]{display:none}
+.post-drop{border:1px dashed var(--line);border-radius:10px;padding:10px}
+.post-drop[data-drag]{border-color:var(--gold-b)}
+.post-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.post-preview-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#post-preview .prev{overflow-wrap:anywhere}
+#post-preview .prev img{margin:0 auto 8px}
+.f #post-fields label,.f #post-fields summary,#post-fields .hint,#post-preview label,#post-preview .hint{color:var(--ink)}
+#post-fields .hint.bad,#post-preview .hint.bad{color:var(--bad)}
+.f #file-delivery-fields>label:first-child,.f #file-delivery-options>label:first-child{margin-top:12px}
+.post-question{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.post-option{margin-top:8px}
 </style>
 </head>
 <body>
@@ -76,8 +91,13 @@
       <div class="card" id="mcard"><h2 id="mf-title">Новый материал</h2>
         <p class="hint" id="mf-edit" hidden>Меняется всё, кроме ключа. Ссылка, список забравших и статистика остаются прежними.</p>
         <form class="f" id="mf" autocomplete="off">
-          <label>Ключ <span class="hint">латиница, цифры, _ — войдёт в ссылку, потом не меняется</span></label><input type="text" name="key" placeholder="guide_team">
-          <label>Название (для себя)</label><input type="text" name="title" placeholder="Гайд «Команда»">
+          <label><span id="material-key-label">Ключ</span> <span class="hint" id="material-key-help">латиница, цифры, _ — войдёт в ссылку, потом не меняется</span></label><input type="text" name="key" placeholder="guide_team">
+          <label id="material-name-label">Название (для себя)</label><input type="text" name="title" placeholder="Гайд «Команда»">
+          <div id="material-delivery-mode" hidden>
+            <label for="delivery-mode">Сценарий выдачи</label>
+            <select id="delivery-mode" name="delivery_mode"><option value="file">Файл в боте</option><option value="post">Ссылка на пост в канале</option></select>
+          </div>
+          <div id="file-delivery-fields">
           <label>Примечание <span class="hint">для себя: что за документ, откуда, в каком посте — в боте не видно</span></label><textarea name="note" style="min-height:56px" placeholder="Документы Ирины Залевской (500+ сотрудников): как разбирать ошибки. Пост #2409, 19 февраля"></textarea>
           <label>Текст сообщения <span class="hint" id="tlen"></span></label><textarea name="text" placeholder="Можно &lt;b&gt;жирный&lt;/b&gt;, &lt;i&gt;курсив&lt;/i&gt;, &lt;a href=&quot;…&quot;&gt;ссылку&lt;/a&gt;"></textarea>
           <label>Файл <span class="hint" id="fname">не загружен</span></label><input type="file" id="file"><div class="hint" id="filehint">До 25 МБ. Загружается после сохранения материала.</div>
@@ -94,12 +114,17 @@
             <label>Ссылка «Подписаться»</label><input type="text" name="sub_link" placeholder="https://t.me/+…">
             <label>Текст просьбы подписаться <span class="hint">пусто — стандартный</span></label><textarea name="sub_text" style="min-height:56px" placeholder="Ой, вы ещё не подписаны на канал. Подпишитесь — и забирайте файл 👇"></textarea>
           </details>
+          </div>
+          <div id="post-fields" hidden></div>
           <details id="fuwrap"><summary>Сообщения после файла <span id="fusum"></span></summary>
-            <div class="hint">Через сколько минут после файла и что прислать: текст, другой материал или опрос.</div>
+            <div class="hint" id="followup-help">Через сколько минут после файла и что прислать: текст, другой материал или опрос.</div>
             <div id="fus" style="margin-top:8px"></div><button type="button" class="btn ghost" id="addfu">+ сообщение</button>
           </details>
+          <div id="file-delivery-options">
           <label>Список <span class="hint">по умолчанию file_&lt;ключ&gt;</span></label><input type="text" name="list_key" placeholder="file_guide_team">
           <label><input type="checkbox" name="default_buttons" checked> добавить стандартные кнопки бота <span class="hint">(YouTube, журнал — настраиваются ниже)</span></label>
+          </div>
+          <section class="post-step" id="post-preview" hidden></section>
           <label><input type="checkbox" name="active" checked> активен (ссылка работает)</label>
           <div class="acts"><button class="btn" type="submit">Сохранить</button><button class="btn ghost" type="button" id="mnew">Новый</button><button class="btn ghost" type="button" id="mcancel" hidden>Отменить правку</button></div>
         </form>
@@ -140,6 +165,7 @@
 </div>
 </div>
 <script src="/ui.js"></script>
+<script src="/marketing/telegram/materials/post-delivery.js"></script>
 <script>
 var A = "/api/tgbots-admin/", polls = [], bots = [];
 var FIELDS = [["", "не сохранять в карточку"], ["q_team", "команда"], ["q_position", "роль / должность"], ["q_turnover", "оборот"], ["q_niche", "ниша"]];
@@ -148,7 +174,10 @@ function post(p, body){ return fetch(A + p, { method: "POST", credentials: "same
 function say(ok, t){ document.getElementById("msgs").innerHTML = '<div class="msg ' + (ok ? "ok" : "bad") + '">' + esc(t) + '</div>'; window.scrollTo(0, 0); }
 function d(ms){ if (!ms) return ""; var t = new Date(ms); return dmy(t) + "." + String(t.getFullYear()).slice(2); }
 var COND = { none: "сразу", phone: "после номера", poll: "после опроса" };
-function condLabel(m){ return (m.condition === "poll" && m.poll_key === "qual" ? "квалификация → файл" : (COND[m.condition] || m.condition)) + (m.sub_channel ? " · подписка" : ""); }
+function condLabel(m){
+  if (m.delivery_mode === "post") return "ссылка на пост";
+  return (m.condition === "poll" && m.poll_key === "qual" ? "квалификация → файл" : (COND[m.condition] || m.condition)) + (m.sub_channel ? " · подписка" : "");
+}
 
 document.querySelectorAll("#tabs button").forEach(function(b){ b.onclick = function(){
   document.querySelectorAll("#tabs button").forEach(function(x){ x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
@@ -229,6 +258,29 @@ function link(key){
   return "https://t.me/PotokGitelmanabot?start=" + encodeURIComponent(key);
 }
 var editingRow = null;
+var postEditor = null, deliveryChoices, lastDeliveryMode;
+function deliveryMode() {
+  var mode = mf.delivery_mode.value;
+  var postMode = mode === "post";
+  document.getElementById("file-delivery-fields").hidden = postMode;
+  document.getElementById("file-delivery-options").hidden = postMode;
+  document.getElementById("post-fields").hidden = !postMode;
+  document.getElementById("post-preview").hidden = !postMode;
+  document.getElementById("mf-edit").hidden = postMode || !editingRow;
+  document.getElementById("material-key-label").textContent = postMode ? "Ключ ссылки" : "Ключ";
+  document.getElementById("material-key-help").hidden = postMode;
+  document.getElementById("material-name-label").textContent = postMode ? "Название материала" : "Название (для себя)";
+  document.getElementById("fuwrap").querySelector("summary").firstChild.textContent = postMode ? "Сообщения после выдачи ссылки " : "Сообщения после файла ";
+  document.getElementById("followup-help").textContent = postMode
+    ? "Через сколько минут после успешной отправки ссылки прислать текст, другой материал или опрос."
+    : "Через сколько минут после файла и что прислать: текст, другой материал или опрос.";
+}
+mf.delivery_mode.onchange = function(){
+  deliveryChoices[lastDeliveryMode] = mf.active.checked;
+  lastDeliveryMode = mf.delivery_mode.value;
+  mf.active.checked = deliveryChoices[lastDeliveryMode];
+  deliveryMode();
+};
 function editMaterial(m, scroll){
   editing = m ? m.key : null; editingRow = m || null;
   document.getElementById("mf-title").textContent = m ? "Изменить материал «" + m.title + "»" : "Новый материал";
@@ -251,12 +303,17 @@ function editMaterial(m, scroll){
   }
   document.getElementById("subwrap").open = !!(m && m.sub_channel); document.getElementById("fuwrap").open = !!(m && m.followups);
   mf.text.oninput(); syncCond(); subSum(); fuSum();
+  lastDeliveryMode = postEditor && m?.delivery_mode === "post" ? "post" : "file";
+  deliveryChoices = { file: lastDeliveryMode === "file" ? mf.active.checked : false, post: !!m?.active };
+  mf.delivery_mode.value = lastDeliveryMode;
+  if (postEditor) postEditor.load(m?.post_delivery);
+  deliveryMode();
   // Форма под длинным списком (или справа вверху) — без прокрутки кажется, что «изменить» не сработало.
   if (scroll) { document.getElementById("mcard").scrollIntoView({ block: "start" }); mf.title.focus({ preventScroll: true }); }
 }
 document.getElementById("mnew").onclick = function(){ editMaterial(null, true); };
 document.getElementById("mcancel").onclick = function(){ editMaterial(editingRow, true); };
-mf.onsubmit = function(e){
+mf.onsubmit = async function(e){
   e.preventDefault();
   var followups; try { followups = readFollowups(); } catch (err) { return say(false, err.message); }
   var body = { key: mf.key.value.trim(), title: mf.title.value.trim(), note: mf.note.value.trim(), text: mf.text.value, buttons: readButtons(), condition: mf.qual.checked ? "poll" : (mf.condition.value === "poll" && mf.poll_key.value === QUAL ? "none" : mf.condition.value),
@@ -264,6 +321,22 @@ mf.onsubmit = function(e){
     sub_channel: mf.sub_channel.value.trim() || null, sub_link: mf.sub_link.value.trim() || null, sub_text: mf.sub_text.value.trim() || null, followups: followups };
   // Список — это «кто забрал»: новый список начнёт счёт с нуля, старые люди в нём не окажутся.
   if (editingRow && (editingRow.list_key || "") !== (body.list_key || "") && !confirm("Сменить список? Счётчик «получили» начнётся заново, прежние люди останутся в старом списке.")) return;
+  if (postEditor) body.delivery_mode = mf.delivery_mode.value;
+  if (body.delivery_mode === "post") {
+    var save = mf.querySelector('button[type="submit"]');
+    if (save.disabled) return;
+    save.disabled = true;
+    try {
+      body.post_delivery = await postEditor.settings(body.active);
+      var saved = await post("materials", body);
+      if (!saved.ok) throw new Error(saved.error || "Сценарий не сохранился");
+      say(true, body.active ? "Сохранено" : "Черновик сценария сохранён");
+      return loadMaterials(body.key);
+    } catch (error) {
+      say(false, error.message);
+    } finally { save.disabled = false; }
+    return;
+  }
   post("materials", body).then(function(j){
     if (!j.ok) return say(false, j.error || "не сохранилось");
     var f = document.getElementById("file").files[0];
@@ -285,8 +358,13 @@ function renderMaterials(){
 }
 document.getElementById("mq").oninput = renderMaterials;
 function loadMaterials(open){
-  get("materials").then(function(j){
+  return get("materials").then(function(j){
     if (!j.rows) { document.getElementById("mlist").innerHTML = '<p class="empty">' + esc(j.error || "нет доступа") + '</p>'; return; }
+    if (j.post_delivery && !postEditor) {
+      document.getElementById("material-delivery-mode").hidden = false;
+      postEditor = createPostEditor(j.post_delivery, A, say);
+      postEditor.load(editingRow?.post_delivery);
+    }
     mats = j.rows; renderMaterials();
     if (open) { var m = j.rows.find(function(x){ return x.key === open; }); if (m) editMaterial(m); }
   });
