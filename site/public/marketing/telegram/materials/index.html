@@ -257,6 +257,9 @@ function fillPolls(){
 function link(key){
   return "https://t.me/PotokGitelmanabot?start=" + encodeURIComponent(key);
 }
+function isPostDraft(m){
+  return m.delivery_mode === "post" && !m.active;
+}
 var editingRow = null;
 var postEditor = null, deliveryChoices, lastDeliveryMode;
 function deliveryMode() {
@@ -296,7 +299,9 @@ function editMaterial(m, scroll){
     try { (JSON.parse(m.followups || "[]") || []).forEach(fuRow); } catch (e) {}
     document.getElementById("fname").textContent = m.file_name ? m.file_name : "не загружен";
     document.getElementById("filehint").textContent = m.file_name ? "Выберите новый файл, чтобы заменить текущий: ссылка и статистика не меняются. До 25 МБ." : "До 25 МБ. Загрузится при сохранении.";
-    document.getElementById("mlink").innerHTML = '<p class="note">Ссылка: <span class="mono">' + esc(link(m.key)) + '</span></p>';
+    document.getElementById("mlink").innerHTML = isPostDraft(m)
+      ? '<p class="note">Черновик. Ссылка появится после активации материала.</p>'
+      : '<p class="note">Ссылка: <span class="mono">' + esc(link(m.key)) + '</span></p>';
   } else {
     document.getElementById("fname").textContent = "не загружен"; document.getElementById("mlink").innerHTML = "";
     document.getElementById("filehint").textContent = "До 25 МБ. Загружается после сохранения материала.";
@@ -352,7 +357,7 @@ var mats = [];
 function renderMaterials(){
   var q = document.getElementById("mq").value, rows = mats.filter(function(m){ return hit(q, [m.title, m.key, m.note, m.text, m.file_name, m.list_key]); });
   document.getElementById("mlist").innerHTML = rows.length ? '<ul class="material-list">'
-    + rows.map(function(m){ return '<li class="material-row"><div class="material-head"><div class="material-title"><b>' + esc(m.title) + '</b>' + (m.active ? '' : ' <span class="pill">выключен</span>') + '</div><button type="button" class="btn ghost" data-k="' + esc(m.key) + '" aria-label="Изменить материал «' + esc(m.title || m.key) + '»">Изменить</button></div>' + (m.note ? '<div class="mnote">' + esc(m.note) + '</div>' : '') + '<div class="mono">' + esc(link(m.key)) + '</div>' + (m.file_name ? '<div class="note">📎 ' + esc(m.file_name) + '</div>' : '') + '<div class="material-meta"><span>Выдача: ' + esc(condLabel(m)) + '</span><span>Получили: ' + (m.got || 0) + '</span></div></li>'; }).join("")
+    + rows.map(function(m){ return '<li class="material-row"><div class="material-head"><div class="material-title"><b>' + esc(m.title) + '</b>' + (m.active ? '' : ' <span class="pill">' + (isPostDraft(m) ? 'черновик' : 'выключен') + '</span>') + '</div><button type="button" class="btn ghost" data-k="' + esc(m.key) + '" aria-label="Изменить материал «' + esc(m.title || m.key) + '»">Изменить</button></div>' + (m.note ? '<div class="mnote">' + esc(m.note) + '</div>' : '') + (isPostDraft(m) ? '' : '<div class="mono">' + esc(link(m.key)) + '</div>') + (m.file_name ? '<div class="note">📎 ' + esc(m.file_name) + '</div>' : '') + '<div class="material-meta"><span>Выдача: ' + esc(condLabel(m)) + '</span><span>Получили: ' + (m.got || 0) + '</span></div></li>'; }).join("")
     + '</ul>' : '<p class="empty">' + (mats.length ? "ничего не нашлось" : "материалов пока нет") + '</p>';
   document.querySelectorAll("#mlist button[data-k]").forEach(function(b){ b.onclick = function(){ editMaterial(mats.find(function(m){ return m.key === b.dataset.k; }), true); }; });
 }
