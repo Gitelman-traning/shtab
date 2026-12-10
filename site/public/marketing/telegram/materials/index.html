@@ -110,9 +110,12 @@
           </details>
           <div id="askwrap" hidden><label>Текст перед вопросами / просьбы номера (необязательно)</label><textarea name="ask_text" style="min-height:56px" placeholder="Здравствуйте :) Ответьте, пожалуйста, на 3 коротких вопроса. И пришлем файл ❤️"></textarea></div>
           <details id="subwrap"><summary>Проверка подписки на канал <span id="subsum"></span></summary>
-            <label>Канал <span class="hint">@username или -100… — бот проверяет подписку перед файлом; пусто — без проверки</span></label><input type="text" name="sub_channel" placeholder="-1001854747271">
-            <label>Ссылка «Подписаться»</label><input type="text" name="sub_link" placeholder="https://t.me/+…">
-            <label>Текст просьбы подписаться <span class="hint">пусто — стандартный</span></label><textarea name="sub_text" style="min-height:56px" placeholder="Ой, вы ещё не подписаны на канал. Подпишитесь — и забирайте файл 👇"></textarea>
+            <label><input type="checkbox" name="sub_enabled"> Проверять подписку перед выдачей файла</label>
+            <fieldset id="sub-fields" style="border:0;padding:0;margin:0;min-width:0" hidden disabled>
+              <label for="sub-channel">Канал <span class="hint">@username или -100…</span></label><input type="text" name="sub_channel" id="sub-channel" required>
+              <label for="sub-link">Ссылка «Подписаться»</label><input type="text" name="sub_link" id="sub-link">
+              <label for="sub-text">Текст просьбы подписаться <span class="hint">пусто — стандартный</span></label><textarea name="sub_text" id="sub-text" style="min-height:56px" placeholder="Ой, вы ещё не подписаны на канал. Подпишитесь — и забирайте файл 👇"></textarea>
+            </fieldset>
           </details>
           </div>
           <div id="post-fields" hidden></div>
@@ -239,8 +242,19 @@ function readFollowups(){
   return rows.length ? rows : null;
 }
 function fuSum(){ var n = document.querySelectorAll("#fus .furow").length; document.getElementById("fusum").textContent = n ? "· " + n : ""; }
-function subSum(){ document.getElementById("subsum").textContent = mf.sub_channel.value.trim() ? "· включена" : ""; }
-mf.sub_channel.oninput = subSum;
+function syncSubscription(){
+  var enabled = mf.sub_enabled.checked, fields = document.getElementById("sub-fields");
+  fields.hidden = !enabled;
+  fields.disabled = !enabled || mf.delivery_mode.value === "post";
+  document.getElementById("subsum").textContent = enabled ? "· включена" : "";
+}
+mf.sub_enabled.onchange = function(){
+  if (mf.sub_enabled.checked) {
+    if (!mf.sub_channel.value.trim()) mf.sub_channel.value = "@potok_gitelman";
+    if (!mf.sub_link.value.trim()) mf.sub_link.value = "https://t.me/potok_gitelman";
+  }
+  syncSubscription();
+};
 var QUAL = "qual";
 function syncCond(){
   var q = mf.qual.checked, c = mf.condition.value;
@@ -287,6 +301,7 @@ function deliveryMode() {
     ? "Через сколько минут после успешной отправки ссылки прислать текст, другой материал или опрос."
     : "Через сколько минут после файла и что прислать: текст, другой материал или опрос.";
   document.getElementById("material-active-label").textContent = postMode ? "Активировать при сохранении" : "активен (ссылка работает)";
+  syncSubscription();
   updateSaveLabel();
 }
 mf.delivery_mode.onchange = function(){
@@ -305,6 +320,7 @@ function editMaterial(m, scroll){
   if (m) {
     mf.key.value = m.key; mf.title.value = m.title || ""; mf.note.value = m.note || ""; mf.text.value = m.text || ""; mf.condition.value = m.condition || "none";
     mf.qual.checked = m.condition === "poll" && m.poll_key === QUAL; mf.poll_key.value = m.poll_key || ""; mf.ask_text.value = m.ask_text || ""; mf.list_key.value = m.list_key || ""; mf.active.checked = !!m.active; mf.default_buttons.checked = m.default_buttons !== 0;
+    mf.sub_enabled.checked = !!m.sub_channel;
     mf.sub_channel.value = m.sub_channel || ""; mf.sub_link.value = m.sub_link || ""; mf.sub_text.value = m.sub_text || "";
     try { (JSON.parse(m.buttons || "[]") || []).forEach(function(row){ (Array.isArray(row) ? row : [row]).forEach(btnRow); }); } catch (e) {}
     try { (JSON.parse(m.followups || "[]") || []).forEach(fuRow); } catch (e) {}
@@ -318,7 +334,7 @@ function editMaterial(m, scroll){
     document.getElementById("filehint").textContent = "До 25 МБ. Загружается после сохранения материала.";
   }
   document.getElementById("subwrap").open = !!(m && m.sub_channel); document.getElementById("fuwrap").open = !!(m && m.followups);
-  mf.text.oninput(); syncCond(); subSum(); fuSum();
+  mf.text.oninput(); syncCond(); fuSum();
   lastDeliveryMode = postEditor && m?.delivery_mode === "post" ? "post" : "file";
   deliveryChoices = { file: lastDeliveryMode === "file" ? mf.active.checked : false, post: true };
   mf.delivery_mode.value = lastDeliveryMode;
@@ -333,9 +349,12 @@ document.getElementById("mcancel").onclick = function(){ editMaterial(editingRow
 mf.onsubmit = async function(e){
   e.preventDefault();
   var followups; try { followups = readFollowups(); } catch (err) { return say(false, err.message); }
+  var subscription = mf.sub_enabled.checked && mf.delivery_mode.value !== "post";
+  var channel = mf.sub_channel.value.trim();
+  if (subscription && !channel) return say(false, "Укажите канал для проверки подписки");
   var body = { key: mf.key.value.trim(), title: mf.title.value.trim(), note: mf.note.value.trim(), text: mf.text.value, buttons: readButtons(), condition: mf.qual.checked ? "poll" : (mf.condition.value === "poll" && mf.poll_key.value === QUAL ? "none" : mf.condition.value),
     poll_key: mf.qual.checked ? QUAL : (mf.condition.value === "poll" && mf.poll_key.value !== QUAL ? mf.poll_key.value : null), ask_text: mf.ask_text.value.trim() || null, list_key: mf.list_key.value.trim() || null, active: mf.active.checked, default_buttons: mf.default_buttons.checked,
-    sub_channel: mf.sub_channel.value.trim() || null, sub_link: mf.sub_link.value.trim() || null, sub_text: mf.sub_text.value.trim() || null, followups: followups };
+    sub_channel: subscription ? channel : null, sub_link: subscription ? mf.sub_link.value.trim() || null : null, sub_text: subscription ? mf.sub_text.value.trim() || null : null, followups: followups };
   // Список — это «кто забрал»: новый список начнёт счёт с нуля, старые люди в нём не окажутся.
   if (editingRow && (editingRow.list_key || "") !== (body.list_key || "") && !confirm("Сменить список? Счётчик «получили» начнётся заново, прежние люди останутся в старом списке.")) return;
   if (postEditor) body.delivery_mode = mf.delivery_mode.value;
