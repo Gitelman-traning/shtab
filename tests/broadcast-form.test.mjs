@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('../site/public/marketing/telegram/broadcasts/broadcasts.js',import.meta.url),'utf8');
+const html=readFileSync(new URL('../site/public/marketing/telegram/broadcasts/index.html',import.meta.url),'utf8');
+const formDefault=name=>html.match(new RegExp('name="'+name+'"[^>]*value="([^"]*)"'))[1];
 const audience='06cfe72b-1482-4495-9411-e19f0da4de5f';
 async function fixture({rawFailure=false,fail=()=>false}={}){
  const nodes=new Map(),calls=[];
@@ -13,7 +15,7 @@ async function fixture({rawFailure=false,fail=()=>false}={}){
  }
  const form=element('f'),fields=['audience','bot','list','phone','source','medium','tag','q','from','to','seg','exclude_list','rules','title','text','material','date_from','date_to','hours_from','hours_to','per_hour','per_day','pause_at','stop_pct'];
  for(const k of fields)form[k]=element(k);
- form.reset=()=>{for(const k of fields)form[k].value='';Object.assign(form.hours_from,{value:'10'});form.hours_to.value='20';form.per_hour.value='300';form.per_day.value='2000';form.pause_at.value='500';form.stop_pct.value='3';form.rules.checked=true;};
+ form.reset=()=>{for(const k of fields)form[k].value='';Object.assign(form.hours_from,{value:'10'});form.hours_to.value='20';form.per_hour.value=formDefault('per_hour');form.per_day.value=formDefault('per_day');form.pause_at.value=formDefault('pause_at');form.stop_pct.value='3';form.rules.checked=true;};
  const campaign={id:6,title:'Рассылка Анны',bot:'__client_bot__',segment:JSON.stringify({audience,bot:'__client_bot__'}),content:JSON.stringify({text:'Текст Анны',buttons:[[{text:'Записаться',url:'https://t.me/Tam_Ilona5'}]]}),status:'draft',created_at:1,window_from:Date.now(),window_to:Date.now()+86400000,hours_from:10,hours_to:20,per_hour:300,per_day:2000,pause_at:500,stop_pct:3};
  function createElement(){
   const x=element('created-'+nodes.size),inputs=[{value:''},{value:''}],select={value:'url'},button={};
@@ -42,8 +44,17 @@ async function fixture({rawFailure=false,fail=()=>false}={}){
  return {context,form,element,calls,campaign,open(){context.edit(campaign);},change(text){form.text.value=text;form.listeners.input({target:{name:'text'}});}};
 }
 test('only the existing broadcast form remains; saved audience is a segment of it',()=>{
- const html=readFileSync(new URL('../site/public/marketing/telegram/broadcasts/index.html',import.meta.url),'utf8');
  assert.equal((html.match(/<form\b/g)||[]).length,1);assert.ok(html.includes('name="audience"'));assert.ok(!html.includes('crm-workspace'));assert.ok(!html.includes('crm-audiences.js'));
+});
+test('new broadcasts use the same defaults for all bots and old drafts keep their values',async()=>{
+ const f=await fixture();
+ f.context.edit(null);
+ assert.deepEqual([f.form.per_hour.value,f.form.per_day.value,f.form.pause_at.value],['5000','25000','10000']);
+ f.form.bot.value='one';
+ const payload=f.context.body();
+ assert.deepEqual([payload.per_hour,payload.per_day,payload.pause_at],[5000,25000,10000]);
+ f.open();
+ assert.deepEqual([f.form.per_hour.value,f.form.per_day.value,f.form.pause_at.value],[300,2000,500]);
 });
 test('normal filters remain; selecting saved audience uses its immutable recipient set and each client bot',async()=>{
  const f=await fixture();f.form.bot.value='one';f.form.phone.value='no';assert.equal(f.context.segment().rules,'anna');assert.equal(f.context.segment().phone,'no');

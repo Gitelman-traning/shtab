@@ -19,6 +19,10 @@
 .wrap{overflow-x:auto}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}td{white-space:nowrap}th{white-space:normal;vertical-align:bottom;min-width:56px}
 td.lbl{white-space:normal;max-width:260px}td .p{color:var(--dim);font-size:11.5px;margin-left:4px}
 tr.tot td{font-weight:600;border-top:2px solid var(--line)}
+.summary-scroll{max-height:65vh;overflow:auto;scrollbar-color:var(--line) var(--card)}
+.summary-scroll thead th{position:sticky;top:0;z-index:2;background:var(--card)}
+.summary-scroll tr>:first-child{position:sticky;left:0;z-index:1;background:var(--card);border-right:1px solid var(--line);overflow-wrap:anywhere}
+.summary-scroll thead th:first-child{z-index:3}
 .msg{padding:11px 14px;border-radius:10px;margin:0 0 14px;font-size:13px}.msg.bad{background:var(--bad-bg);color:var(--bad)}
 </style>
 </head>
@@ -44,7 +48,7 @@ tr.tot td{font-weight:600;border-top:2px solid var(--line)}
       <div><label>по</label><input name="to" type="date"></div>
       <div><label>Бот</label><select name="bot" id="bot"><option value="">все боевые</option></select></div>
     </form>
-    <div class="acts"><button class="btn" id="apply" type="button">Показать</button><button class="btn ghost" id="csv" type="button">⬇ CSV этой вкладки</button></div>
+    <div class="acts"><button class="btn" id="apply" type="button">Показать</button><button class="btn ghost" id="alltime" type="button">За всё время</button><button class="btn ghost" id="csv" type="button">⬇ CSV этой вкладки</button></div>
   </div>
 
   <div class="card" style="margin-top:16px">
@@ -64,6 +68,8 @@ tr.tot td{font-weight:600;border-top:2px solid var(--line)}
 <script src="/ui.js"></script>
 <script>
 var A = "/api/tgbots-admin/", data = null, tab = "funnel";
+var HISTORY_FROM = "2026-10-26";
+var applied = new URLSearchParams(), loadedQuery = "", loadingQuery = "", requestNumber = 0;
 var TEAM = ["НЕ КВАЛ. Собственник до 5 чел. в команде", "Собственник 6-20 чел. в команде", "Собственник 21-60 чел. в команде", "Собственник 61-300 чел. в команде", "Собственник 301-1000 чел. в команде", "Собственник больше 1000 чел. в команде"];
 var TURN = ["Не квал. Собственник оборот до $400 тыс.", "Собственник оборот $400 тыс. - $1,3 млн", "Собственник оборот $1,3 - $9 млн.", "Собственник оборот от $9 млн."];
 var READ = ["1. Не открывал", "2. Прочитал по диагонали", "3. Начал читать, не дочитал", "4. Прочитал внимательно"];
@@ -93,10 +99,10 @@ function model(){
     note: "Ветка новых: забрали → впервые в боте → прошли квалификацию → горячие → приглашение → нажали → лид highpriority. Ветка повторных: повторно в боте → ответили на опрос. Процент — от предыдущего шага; «Класс!» — от всех ответивших, лиды — от забравших."
   };
   if (tab === "qual") return {
-    head: ["Тег материала", "Подписались на бота по тегу", "Прошли квал (чел)", "Список Собственник", "Список НЕ собственник"].concat(TEAM, TURN, ["ТОП менеджер. Квал", "Горячие", "Средние", "Не ЦА", "Приглашение highpriority", "Лиды highpriority"]),
+    head: ["Тег материала", "Подписались на бота по тегу", "Прошли квал (чел)", "Список Собственник", "Список НЕ собственник"].concat(TEAM, TURN, ["ТОП менеджер. Квал", "Горячие", "Средние", "ЦА", "Не ЦА", "Приглашение highpriority", "Лиды highpriority"]),
     rows: all.map(function(r){ return [r.material, cell(r.took), cell(r.qual, r.took), cell(r.owner, r.qual), cell(r.not_owner, r.qual)]
       .concat(r.team.map(function(x){ return cell(x, r.qual); }), r.turn.map(function(x){ return cell(x, r.qual); }),
-        [cell(r.top_qual, r.qual), cell(r.hot, r.qual), cell(r.mid, r.qual), cell(r.no, r.qual), cell(r.offer, r.hot), cell(r.hp_leads, r.offer)]); }),
+        [cell(r.top_qual, r.qual), cell(r.hot, r.qual), cell(r.mid, r.qual), cell(r.hot + r.mid), cell(r.no, r.qual), cell(r.offer, r.hot), cell(r.hp_leads, r.offer)]); }),
     note: "Как вкладка «ТЕГ МАТЕРИАЛА» в «Анализ блока квалификации»: доли — от прошедших квалификацию по этому материалу. Квалификацию проходят те, о ком ещё ничего не знаем; остальные получают файл сразу."
   };
   if (tab === "poll") return {
@@ -114,6 +120,7 @@ function model(){
 function render(){
   if (!data) return;
   var m = model(), out = document.getElementById("out");
+  out.classList.toggle("summary-scroll", tab !== "base");
   document.getElementById("note").textContent = m.note;
   if (!m.rows.length) { out.innerHTML = '<p class="empty">за период никто не забирал материалы</p>'; return; }
   out.innerHTML = '<table><thead><tr>' + m.head.map(function(h, i){ return '<th' + (i && tab !== "base" ? ' class="num"' : '') + '>' + esc(h) + '</th>'; }).join("") + '</tr></thead><tbody>'
@@ -137,35 +144,78 @@ function csv(){
   m.rows.forEach(function(r){ var line = [];
     r.forEach(function(c, i){ if (c && typeof c === "object") { if (wide && wide[i]) line.push(c.p === "—" ? "" : c.p, c.v); else line.push(c.v); } else line.push(c); });
     lines.push(line.map(q).join(sep)); });
-  var f = document.getElementById("flt");
+  var period = new URLSearchParams(loadedQuery);
   var a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" }));
-  a.download = "materials-" + tab + "-" + f.from.value + "_" + f.to.value + ".csv";
+  a.download = "materials-" + tab + "-" + period.get("from") + "_" + period.get("to") + ".csv";
   document.body.appendChild(a); a.click(); a.remove();
 }
-function load(){
-  var f = document.getElementById("flt"), p = new URLSearchParams();
-  ["from","to","bot"].forEach(function(k){ if (f[k].value) p.set(k, f[k].value); });
-  document.getElementById("out").innerHTML = '<p class="empty">загрузка…</p>';
-  fetch(A + "analytics?" + p, { credentials: "same-origin" }).then(function(r){ return r.json(); }).then(function(j){
-    if (j.error || !j.rows) { err(j.error || "нет доступа"); document.getElementById("out").innerHTML = ""; return; }
-    document.getElementById("msgs").innerHTML = "";
-    data = j;
-    document.getElementById("stamp").textContent = "забрали " + n(sum(j.rows, function(r){ return r.took; })) + " · материалов " + n(j.rows.length);
+function analyticsQuery(){
+  var p = new URLSearchParams(applied);
+  var end = p.has("to") ? new Date(p.get("to") + "T00:00:00") : new Date();
+  if (!p.has("from")) p.set("from", tab === "base" ? ymd(addDays(end, -29)) : HISTORY_FROM);
+  if (!p.has("to")) p.set("to", ymd(end));
+  return p;
+}
+function periodLabel(p){
+  if (!applied.has("from") && !applied.has("to")) {
+    return tab === "base" ? "Последние 30 дней" : "За всё время · с 26.10.2026";
+  }
+  function calendarDay(s){ return s.split("-").reverse().join("."); }
+  return calendarDay(p.get("from")) + " — " + calendarDay(p.get("to"));
+}
+function load(force){
+  var p = analyticsQuery(), key = p.toString(), label = periodLabel(p);
+  var out = document.getElementById("out"), stamp = document.getElementById("stamp");
+  function show(){
+    stamp.textContent = label + " · забрали " + n(sum(data.rows, function(r){ return r.took; })) + " · материалов " + n(data.rows.length);
     render();
-  }).catch(function(){ err("не удалось загрузить"); });
+  }
+  if (!force && data && loadedQuery === key) { show(); return; }
+  if (!force && loadingQuery === key) return;
+  var request = ++requestNumber;
+  loadingQuery = key;
+  data = null;
+  stamp.textContent = label;
+  document.getElementById("msgs").innerHTML = "";
+  out.innerHTML = '<p class="empty">загрузка…</p>';
+  fetch(A + "analytics?" + key, { credentials: "same-origin" }).then(function(r){ return r.json(); }).then(function(j){
+    if (request !== requestNumber) return;
+    loadingQuery = "";
+    if (j.error || !j.rows) { err(j.error || "нет доступа"); out.innerHTML = ""; return; }
+    data = j;
+    loadedQuery = key;
+    show();
+  }).catch(function(){
+    if (request !== requestNumber) return;
+    loadingQuery = "";
+    out.innerHTML = "";
+    err("не удалось загрузить");
+  });
 }
 
 (function init(){
-  var f = document.getElementById("flt"), t = new Date();
-  f.from.value = ymd(addDays(t, -29)); f.to.value = ymd(t);
+  var f = document.getElementById("flt"), alltime = document.getElementById("alltime");
+  function apply(){
+    applied = new URLSearchParams();
+    ["from","to","bot"].forEach(function(k){ if (f[k].value) applied.set(k, f[k].value); });
+    load(true);
+  }
   fetch(A + "bots", { credentials: "same-origin" }).then(function(r){ return r.json(); }).then(function(j){
     (j.rows || j.bots || []).forEach(function(b){ var o = document.createElement("option"); o.value = b.key; o.textContent = (b.title || b.key) + " (@" + b.key + ")"; document.getElementById("bot").appendChild(o); });
   }).catch(function(){});
-  document.getElementById("apply").onclick = load;
-  f.onsubmit = function(e){ e.preventDefault(); load(); };
+  document.getElementById("apply").onclick = apply;
+  f.onsubmit = function(e){ e.preventDefault(); apply(); };
+  alltime.onclick = function(){ f.from.value = ""; f.to.value = ""; apply(); };
   document.getElementById("csv").onclick = csv;
-  document.querySelectorAll("#tabs button").forEach(function(b){ b.onclick = function(){ tab = b.dataset.t; document.querySelectorAll("#tabs button").forEach(function(x){ x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); render(); }; });
+  document.querySelectorAll("#tabs button").forEach(function(b){
+    b.onclick = function(){
+      tab = b.dataset.t;
+      alltime.hidden = tab === "base";
+      document.querySelectorAll("#tabs button").forEach(function(x){ x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      load();
+    };
+  });
   load();
 })();
 </script>
