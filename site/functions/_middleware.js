@@ -5,7 +5,7 @@ import { safeReturn } from "./api/_return-to.js";
 import { changePassword } from "./api/me.js";
 import { beginLogin, redeemCode } from "./api/_tg-login.js";
 import { loadSecrets } from "./_secrets.js";
-import { getCookie, currentUser, createSession, dropSession, verifyPassword, hashPassword, randomId, audit, tgVerify, tgSend, tgRequestAccess, now, level, sectionOf } from "./api/_lib.js";
+import { getCookie, currentUser, createSession, dropSession, verifyPassword, hashPassword, randomId, audit, tgVerify, tgSend, tgRequestAccess, now, level, sectionOf, SESSION_COOKIE } from "./api/_lib.js";
 
 const RE_LOGIN = /^[a-z0-9._-]{3,32}$/;
 
@@ -175,7 +175,16 @@ async function handle(context) {
   }
 
   // API витрины Штаба проверяет доступ сам: токен сборщика или персональная сессия
-  if (url.pathname.startsWith("/api/")) return next();
+  if (url.pathname.startsWith("/api/") || url.pathname === "/__ask") {
+    // Часть действий (задачи, пинги, выпуск ссылок) доступна обычным сотрудникам
+    // даже без правки раздела. Для читателя закрываем запись до вызова обработчика.
+    const changingPassword = url.pathname === "/api/me" && request.method === "PUT";
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && !changingPassword && getCookie(request, SESSION_COOKIE)) {
+      const user = await currentUser(request, env, true);
+      if (user?.role === "viewer") return jsonResp({ok:false, error:"У вас доступ только для просмотра"}, 403);
+    }
+    if (url.pathname.startsWith("/api/")) return next();
+  }
   // иконка вкладки — без входа, иначе на странице входа её нет
   if (/^\/(favicon(-\d+)?\.(ico|png)|apple-touch-icon\.png)$/.test(url.pathname)) return next();
   // проверка связи с АТС — скрытая страница без входа (23.10.2026): сотрудник открывает её по прямой ссылке
@@ -294,6 +303,18 @@ async function handle(context) {
   if (personal?.must_change) return new Response(null,{status:303,headers:{Location:"/__password?returnTo="+encodeURIComponent(returnTo),"Cache-Control":"no-store"}});
   if (personal) {
     const sec = sectionOf(url.pathname);
+    if (personal.role === "viewer" && sec === "hub" && !level(personal, sec)) {
+      const destinations = [
+        "/marketing/telegram/materials/", "/marketing/telegram/analytics/", "/tasks/",
+        "/sales/", "/sales/l1/", "/sales/l2/", "/sales/l2/meetings", "/marketing/",
+        "/marketing/telegram/", "/marketing/instagram/", "/marketing/influence/",
+        "/marketing/youtube/", "/marketing/youtube/deals/", "/marketing/fb/",
+        "/marketing/sitechat/", "/marketing/site/", "/hr/", "/hr/structure/", "/hr/events/",
+        "/hr/leave/", "/hr/team/", "/guide/", "/status"
+      ];
+      const first = destinations.find(path => level(personal, sectionOf(path)));
+      if (first) return new Response(null, {status:302, headers:{Location:first, "Cache-Control":"no-store"}});
+    }
     if (sec && level(personal, sec) === 0) {
       return html(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Штаб · Раздел закрыт</title>${STYLE}</head><body>
 <form onsubmit="return false"><div class="mark">12</div><h1>Раздел закрыт</h1><p class="hint">У вашего аккаунта нет доступа к этому разделу. Если он нужен по работе — напишите администратору.</p><p class="hint"><a href="/" style="color:var(--accent)">На общий экран</a> · <a href="/__logout" style="color:var(--accent)">Выйти</a></p></form></body></html>`, 403);

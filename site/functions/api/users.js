@@ -2,7 +2,7 @@
 //   GET   /api/users                      — список
 //   POST  /api/users {login,name,role,sections}            — создать, вернёт временный пароль
 //   PATCH /api/users {login, action, ...}  — reset (новый временный пароль) / disable / enable / update {name,role,sections}
-import { json, bad, canRead, isAdmin, hashPassword, randomId, audit, now, tgSend, SECTIONS, NOTIFY, notifyList, getCookie, SESSION_COOKIE } from "./_lib.js";
+import { json, bad, canRead, isAdmin, hashPassword, randomId, audit, now, tgSend, SECTIONS, NOTIFY, notifyList, getCookie, SESSION_COOKIE, viewerSelection } from "./_lib.js";
 
 const ROLES = ["admin", "head", "member", "viewer"];
 const RE_LOGIN = /^[a-z0-9._-]{3,32}$/;
@@ -27,7 +27,7 @@ export async function onRequestGet({ request, env }) {
   const pr = await env.DB.prepare("SELECT login, section, level FROM perms").all();
   const byLogin = {};
   for (const r of (pr.results || [])) (byLogin[r.login] = byLogin[r.login] || {})[r.section] = Number(r.level);
-  const users = (rows.results || []).map((u) => Object.assign(u, { perms: byLogin[u.login] || null }));
+  const users = (rows.results || []).map((u) => Object.assign(u, { perms: byLogin[u.login] || (u.role === "viewer" ? viewerSelection(u.sections) : null) }));
   return json({ ok: true, users, sections: SECTIONS, topics: NOTIFY });
 }
 
@@ -56,7 +56,7 @@ export async function onRequestPatch({ request, env }) {
   let b;
   try { b = await request.json(); } catch (e) { return bad("тело не JSON"); }
   const login = String(b.login || "").trim().toLowerCase();
-  const row = await env.DB.prepare("SELECT login, role FROM users WHERE login = ?").bind(login).first();
+  const row = await env.DB.prepare("SELECT login, role, sections FROM users WHERE login = ?").bind(login).first();
   if (!row) return bad("пользователь не найден", 404);
   const action = String(b.action || "");
   if (action === "reset") {
@@ -81,7 +81,8 @@ export async function onRequestPatch({ request, env }) {
     if (row.role !== "pending") return bad("это не заявка");
     const role = ROLES.includes(b.role) ? b.role : "member";
     const sections = String(b.sections || "").split(",").map((s) => s.trim()).filter(Boolean).join(",");
-    await env.DB.prepare("UPDATE users SET role = ?, sections = ?, active = 1 WHERE login = ?").bind(role, sections, login).run();
+    const result = await env.DB.prepare("UPDATE users SET role = ?, sections = ?, active = 1 WHERE login = ? AND role = 'pending'").bind(role, sections, login).run();
+    if (!result.meta.changes) return bad("заявка уже обработана", 409);
     await audit(env, me.login, "user.approve", login, role + (sections ? " " + sections : ""));
     const u = await env.DB.prepare("SELECT tg_id FROM users WHERE login = ?").bind(login).first();
     if (u && u.tg_id) await tgSend(env, u.tg_id, "Доступ в Штаб открыт. Если вкладка входа ещё открыта, она откроет Штаб сама. Иначе: " + new URL(request.url).origin + "/ — кнопка «Войти через Telegram».");
@@ -98,11 +99,21 @@ export async function onRequestPatch({ request, env }) {
     const perms = (b.perms && typeof b.perms === "object") ? b.perms : {};
     const stmts = [env.DB.prepare("DELETE FROM perms WHERE login = ?").bind(login)];
     const note = [];
+    const role = ROLES.includes(b.role) ? b.role : row.role;
     for (const s of Object.keys(perms)) {
+      if (s === "*" && perms[s] === 0) {
+        stmts.push(env.DB.prepare("INSERT INTO perms (login, section, level) VALUES (?, '*', 0)").bind(login));
+        note.push("*=0");
+        continue;
+      }
       if (!SECTIONS.includes(s)) continue;
-      const lv = Math.max(0, Math.min(2, parseInt(perms[s], 10) || 0));
+      const lv = Math.max(0, Math.min(role === "viewer" ? 1 : 2, parseInt(perms[s], 10) || 0));
       stmts.push(env.DB.prepare("INSERT INTO perms (login, section, level) VALUES (?,?,?)").bind(login, s, lv));
       note.push(s + "=" + lv);
+    }
+    // После сохранения дерева прежний список не должен восстановиться при снятии ограничений.
+    if (role === "viewer" || row.role === "viewer") {
+      stmts.push(env.DB.prepare("UPDATE users SET sections = '' WHERE login = ?").bind(login));
     }
     if (b.role && ROLES.includes(b.role) && !(login === me.login && b.role !== "admin")) {
       stmts.push(env.DB.prepare("UPDATE users SET role = ? WHERE login = ?").bind(b.role, login));
@@ -116,9 +127,14 @@ export async function onRequestPatch({ request, env }) {
   if (action === "update") {
     const role = ROLES.includes(b.role) ? b.role : row.role;
     if (login === me.login && role !== "admin") return bad("нельзя снять с себя администратора");
-    const sections = String(b.sections || "").split(",").map((s) => s.trim()).filter(Boolean).join(",");
-    await env.DB.prepare("UPDATE users SET name = ?, role = ?, sections = ? WHERE login = ?")
-      .bind(String(b.name || "").slice(0, 80), role, sections, login).run();
+    const sections = String(b.sections ?? row.sections ?? "").split(",").map((s) => s.trim()).filter(Boolean).join(",");
+    const update = env.DB.prepare("UPDATE users SET name = ?, role = ?, sections = ? WHERE login = ?")
+      .bind(String(b.name || "").slice(0, 80), role, sections, login);
+    if (role === "viewer" && typeof b.sections === "string") {
+      await env.DB.batch([update, env.DB.prepare("DELETE FROM perms WHERE login = ?").bind(login)]);
+    } else {
+      await update.run();
+    }
     await audit(env, me.login, "user.update", login, role + (sections ? " " + sections : ""));
     return json({ ok: true });
   }

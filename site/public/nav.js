@@ -51,9 +51,9 @@
       { name: "Телеграм-канал", href: "/marketing/telegram/", sec: "marketing.telegram", children: [
         { name: "Боты и база", href: "/marketing/telegram/bots/", sec: "marketing.telegram" },
         { name: "Сценарии", href: "/marketing/telegram/scenarios/", sec: "marketing.telegram" },
-        { name: "Материалы и опросы", href: "/marketing/telegram/materials/", sec: "marketing.telegram" },
+        { name: "Материалы и опросы", href: "/marketing/telegram/materials/", sec: "marketing.telegram.materials" },
         { name: "Рассылки", href: "/marketing/telegram/broadcasts/", sec: "marketing.telegram" },
-        { name: "Аналитика материалов", href: "/marketing/telegram/analytics/", sec: "marketing.telegram" },
+        { name: "Аналитика материалов", href: "/marketing/telegram/analytics/", sec: "marketing.telegram.analytics" },
         { name: "Шаблоны для amo", href: "/marketing/telegram/amo-templates/", sec: "marketing.telegram", admin: true }
       ] },
       { name: "Инфлюенс", href: "/marketing/influence/", sec: "marketing.influence", children: [
@@ -104,6 +104,7 @@
     + ".side .it svg{flex:none;width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6}"
     + ".side .it .chev{margin-left:auto;width:14px;height:14px;transition:transform .16s}.side .grp[aria-expanded=false] .chev{transform:rotate(-90deg)}"
     + ".side .grp{font-weight:600;color:var(--ink)}.side .grp.cur{color:var(--gold)}"
+    + ".side nav .row[hidden],.side nav a[hidden],.side nav button[hidden]{display:none!important}"
     + ".side .sub{display:flex;flex-direction:column;gap:1px}.side .sub[hidden]{display:none}"
     + ".side .l1{padding-left:26px;font-size:13px}.side .l2{padding-left:44px;font-size:12.5px}.side .it.l1 span,.side .it.l2 span{white-space:normal;line-height:1.25;min-width:0}"
     + ".side .row{display:flex;align-items:center}.side .row a{flex:1;min-width:0}.side .tg{flex:none;width:30px;height:30px;border:0;background:none;color:var(--faint);cursor:pointer;display:grid;place-items:center;border-radius:8px}.side .tg:hover{background:var(--soft);color:var(--ink)}"
@@ -209,16 +210,36 @@
     // закрытые разделы убираем из меню (уровень 0); группа без единого открытого пункта тоже прячется
     var P = (u && u.perms) || {};
     document.querySelectorAll("[data-sec]").forEach(function (el) { var s = el.getAttribute("data-sec"); if (P[s] === 0) el.hidden = true; });
-    document.querySelectorAll("button[data-grp]").forEach(function (g) { var sub = side.querySelector('[data-sub="' + g.getAttribute("data-grp") + '"]'); if (sub && ![].some.call(sub.querySelectorAll("a"), function (a) { return !a.hidden; })) { g.hidden = true; sub.hidden = true; } });
+    // Подраздел может быть открыт отдельно. Родительская ссылка тогда ведёт
+    // к первому разрешённому пункту, а стрелка раскрывает список как обычно.
+    if (side) side.querySelectorAll("[data-nsub]").forEach(function (sub) {
+      var row = sub.previousElementSibling;
+      var parent = row.querySelector("a");
+      var first = sub.querySelector("a:not([hidden])");
+      if (!first) {
+        row.querySelector("button").hidden = true;
+        if (parent.hidden) row.hidden = true;
+        sub.hidden = true;
+      } else if (parent.hidden) {
+        parent.href = first.href;
+        parent.hidden = false;
+      }
+    });
+    if (side) side.querySelectorAll("button[data-grp]").forEach(function (g) {
+      var sub = side.querySelector('[data-sub="' + g.getAttribute("data-grp") + '"]');
+      if (!sub) return;
+      g.hidden = !sub.querySelector("a:not([hidden])");
+      if (g.hidden) sub.hidden = true;
+    });
     var h = document.querySelector("header"); if (!h || document.querySelector(".acct")) return;
-    var R = { admin: "администратор", head: "руководитель", member: "сотрудник", viewer: "смотрит" };
+    var R = { admin: "администратор", head: "руководитель", member: "сотрудник", viewer: "Только просмотр" };
     var d = document.createElement("div"); d.className = "acct";
     d.innerHTML = (u && u.personal) ? "<span><b>" + esc(u.name || u.login) + "</b> · " + esc(R[u.role] || u.role) + "</span><a href=\"/__logout\">Выйти</a>"
       : "<span>общий вход</span><a href=\"/__logout\">Войти под своим именем</a>";
     h.appendChild(d);
     // свои уведомления в Telegram: клик по имени открывает галочки (PATCH /api/me)
     var T = (m && m.topics) || {};
-    if (!(u && u.personal) || !Object.keys(T).length) return;
+    if (!(u && u.personal) || u.role === "viewer" || !Object.keys(T).length) return;
     var nm = d.querySelector("span"); nm.style.cursor = "pointer"; nm.title = "Мои уведомления в Telegram";
     nm.insertAdjacentHTML("beforeend", " 🔔");
     var pop = document.createElement("div"); pop.hidden = true; d.style.position = "relative";

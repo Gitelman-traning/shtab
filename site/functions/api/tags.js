@@ -3,11 +3,12 @@
 //   POST /api/tags {action:"kind", tag, kind:"m"|"s"|"", note}   — только администратор
 //   POST /api/tags {action:"rule_add", pattern, note} | {action:"rule_del", id}
 //   POST /api/tags {action:"owner", tag, owner}   — руководитель интеграции (Инфлюенс), пусто = снять
-import { json, bad, canRead, isAdmin, audit, now } from "./_lib.js";
+import { json, bad, canRead, canView, isAdmin, audit, now } from "./_lib.js";
 
 export async function onRequestGet({ request, env }) {
   const user = await canRead(request, env);
   if (!user) return bad("нет доступа", 401);
+  if (user.role === "viewer" && !canView(user, "marketing")) return bad("раздел закрыт", 403);
   const rules = await env.DB.prepare("SELECT id, pattern, note FROM tag_rules ORDER BY id").all();
   const kinds = await env.DB.prepare("SELECT tag, kind, note, set_by, updated_at, owner FROM tags").all();
   const map = {};

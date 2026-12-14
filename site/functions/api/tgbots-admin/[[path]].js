@@ -4,9 +4,12 @@
 // раздела marketing.telegram. Кто менял — уходит в ядро (X-Shtab-User) и в журнал.
 // Рассылки: черновик, счёт сегмента, тест себе (Telegram ID из users.tg_id), запуск, стоп.
 
-import { bad, canRead, canView, canEdit, audit } from "../_lib.js";
+import { json, bad, canRead, canView, canEdit, audit } from "../_lib.js";
 
 const SECTION = "marketing.telegram";
+const MATERIALS = "marketing.telegram.materials";
+const ANALYTICS = "marketing.telegram.analytics";
+const MATERIAL_ACTIONS = new Set(["materials", "polls", "lists", "post-cover", "material-file", "delete"]);
 const CORE = "https://tg-bots-core.gitelmanteam.workers.dev";
 const WRITE = new Set(["materials", "material-file", "post-cover", "polls", "delete",
   "broadcasts", "broadcasts/count", "broadcasts/test", "broadcasts/start", "broadcasts/stop", "broadcasts/resume",
@@ -69,14 +72,22 @@ export async function onRequest({ request, env, params }) {
     return response;
   }
 
+  const section = path === "analytics" ? ANALYTICS : MATERIAL_ACTIONS.has(path) ? MATERIALS : SECTION;
   if (request.method === "GET") {
+    if (path === "bots" && !canView(user, SECTION) && (canView(user, MATERIALS) || canView(user, ANALYTICS))) {
+      // Для фильтра отчёта достаточно названия и ключа. Настройки ботов закрыты.
+      const response = await forward(request, env, path, user);
+      if (!response.ok) return bad("не удалось получить список ботов", response.status);
+      const data = await response.json();
+      return json({ok:true, rows:(data.rows || []).map(({key, title}) => ({key, title}))});
+    }
     if (!READ.has(path)) return bad("не найдено", 404);
-    if (!canView(user, SECTION)) return bad("нет доступа к разделу «Телеграм-канал»", 403);
+    if (!canView(user, section)) return bad("нет доступа к разделу «Телеграм-канал»", 403);
     return forward(request, env, path, user);
   }
   if (request.method === "POST") {
     if (!WRITE.has(path)) return bad("не найдено", 404);
-    if (!canEdit(user, SECTION) || user.login === "shared") return bad("менять может только тот, у кого правка раздела «Телеграм-канал»", 403);
+    if (!canEdit(user, section) || user.login === "shared") return bad("менять может только тот, у кого правка раздела «Телеграм-канал»", 403);
     const res = await forward(request, env, path, user);
     await audit(env, user.login, "tgbots." + path, new URL(request.url).searchParams.get("key") || "");
     return res;

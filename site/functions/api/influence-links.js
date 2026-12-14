@@ -370,7 +370,7 @@ export async function onRequestGet({ request, env }) {
   }
   return json({
     ok: true,
-    me: { name: user.name || user.login, login: user.login, admin: isAdmin(user), canCreate: user.login !== "shared" && !!sa },
+    me: { name: user.name || user.login, login: user.login, admin: isAdmin(user), canCreate: user.role !== "viewer" && user.login !== "shared" && !!sa },
     config: { customers: sa ? await customers(sa) : CUSTOMERS, limit: LIMIT, bot: BOT, bots: BOTS, prefix: BOT_PREFIX, phones: PHONES, platforms: PLATFORMS, waTemplates: WA_TEMPLATES, tgTemplates: TGIN_TEMPLATES, telegram: !!(env.TG_BOT_TOKEN && adminChat(env)) },
     sheetUrl: `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`, tab: TAB,
     sheetError, extError, serviceAccount: sa ? sa.client_email : "",

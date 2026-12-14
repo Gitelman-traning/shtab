@@ -196,8 +196,8 @@ function ago(s){
   if(n<=0) return "сегодня "+hm; if(n===1) return "вчера "+hm; if(n<7) return n+" дн. назад";
   return String(s).slice(8,10)+"."+String(s).slice(5,7)+"."+String(s).slice(0,4);
 }
-var ROLE={admin:"администратор",head:"руководитель",member:"сотрудник",viewer:"смотрит"};
-var ROLE_OPTS=[["member","сотрудник"],["head","руководитель раздела"],["viewer","только смотрит"],["admin","администратор"]];
+var ROLE={admin:"администратор",head:"руководитель",member:"сотрудник",viewer:"Только просмотр"};
+var ROLE_OPTS=[["member","сотрудник"],["head","руководитель раздела"],["viewer","Только просмотр"],["admin","администратор"]];
 function roleSelect(id,cur){return '<select id="'+id+'">'+ROLE_OPTS.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===cur?' selected':'')+'>'+o[1]+'</option>'}).join("")+'</select>'}
 var SECTIONS=[];   // [{id,name}] — из /api/sections, для заявок
 /* дерево разделов для прав: отдел → подразделы (наследуют уровень отдела, если не задано своё) */
@@ -205,12 +205,15 @@ var RTREE=[
   {id:"hub",name:"Общий экран"},
   {id:"tasks",name:"Задачи"},
   {id:"sales",name:"Отдел продаж",children:[{id:"sales.l1",name:"Первая линия"},{id:"sales.l2",name:"Вторая линия",children:[{id:"sales.l2.okk",name:"Встречи · Менеджеры · Сверка (ОКК)"}]}]},
-  {id:"marketing",name:"Маркетинг",children:[{id:"marketing.instagram",name:"Instagram SMM"},{id:"marketing.telegram",name:"Телеграм-канал"},{id:"marketing.influence",name:"Инфлюенс"},{id:"marketing.youtube",name:"YouTube",children:[{id:"marketing.youtube.deals",name:"Сделки и выручка (закрыто по умолчанию)"}]},{id:"marketing.fb",name:"Реклама FB"},{id:"marketing.sitechat",name:"Чат на сайте"},{id:"marketing.site",name:"Сайт"}]},
+  {id:"marketing",name:"Маркетинг",children:[{id:"marketing.instagram",name:"Instagram SMM"},{id:"marketing.telegram",name:"Телеграм-канал",children:[
+    {id:"marketing.telegram.materials",name:"Материалы и опросы"},
+    {id:"marketing.telegram.analytics",name:"Аналитика материалов"}
+  ]},{id:"marketing.influence",name:"Инфлюенс"},{id:"marketing.youtube",name:"YouTube",children:[{id:"marketing.youtube.deals",name:"Сделки и выручка (закрыто по умолчанию)"}]},{id:"marketing.fb",name:"Реклама FB"},{id:"marketing.sitechat",name:"Чат на сайте"},{id:"marketing.site",name:"Сайт"}]},
   {id:"hr",name:"HR",children:[{id:"hr.structure",name:"Структура компании"},{id:"hr.events",name:"Праздники"},{id:"hr.leave",name:"Отпуска"},{id:"hr.team",name:"Для HR (закрыто по умолчанию)"}]},
   {id:"guide",name:"Гайд и вопросы"},
   {id:"status",name:"Витрина"}
 ];
-var PARENT={"sales.l1":"sales","sales.l2":"sales","sales.l2.okk":"sales.l2","marketing.instagram":"marketing","marketing.telegram":"marketing","marketing.influence":"marketing","marketing.youtube":"marketing","marketing.youtube.deals":"marketing.youtube","marketing.fb":"marketing","marketing.sitechat":"marketing","marketing.site":"marketing","hr.structure":"hr","hr.events":"hr","hr.leave":"hr","hr.team":"hr"};
+var PARENT={"sales.l1":"sales","sales.l2":"sales","sales.l2.okk":"sales.l2","marketing.instagram":"marketing","marketing.telegram":"marketing","marketing.telegram.materials":"marketing.telegram","marketing.telegram.analytics":"marketing.telegram","marketing.influence":"marketing","marketing.youtube":"marketing","marketing.youtube.deals":"marketing.youtube","marketing.fb":"marketing","marketing.sitechat":"marketing","marketing.site":"marketing","hr.structure":"hr","hr.events":"hr","hr.leave":"hr","hr.team":"hr"};
 var PRIVATE={"hr.team":"hr","marketing.youtube.deals":"marketing.youtube"};   // закрыты по умолчанию, открываются явно или «правкой» на родителе (как в _lib.js)
 var ADMIN_ONLY=["users","tags","budget","dashboard"];   // настройки — только админ, в дереве прав не показываем
 /* разделы, которые сервер уже знает, а дерево ещё нет, — добавляем в конец, чтобы новый раздел сразу был виден в правах */
@@ -234,15 +237,30 @@ var PRESETS=[
 var LV=["закрыт","просмотр","правка"];
 /* редактор прав: состояние живёт в el.__val */
 function rightsEditor(el, val){
+  var viewer=$("e-role").value==="viewer";
+  if(viewer) Object.keys(val).forEach(function(id){ val[id]=Math.min(val[id],1); });
   el.__val=val;
-  function eff(id){ if(PRIVATE[id]&&val[id]==null){ return {v:val[PRIVATE[id]]===2?2:0,own:false}; }   /* как level() в _lib.js: только своя «правка» родителя, не унаследованная */ var s=id; while(s){ if(val[s]!=null) return {v:val[s],own:s===id}; s=PARENT[s]||null; } return {v:1,own:false}; }
-  function seg(id){ var e=eff(id); return '<span class="seg" data-rs="'+esc(id)+'">'+LV.map(function(n,i){return '<span data-lv="'+i+'" class="'+(e.v===i?('on'+i+(e.own?'':' inh')):'')+'">'+n+'</span>'}).join("")+'</span>'; }
+  function eff(id){
+    if(PRIVATE[id]&&val[id]==null){
+      if(!viewer) return {v:val[PRIVATE[id]]===2?2:0,own:false};
+      if(val["*"]===0) return {v:0,own:false};
+    }
+    var s=id;
+    while(s){ if(val[s]!=null) return {v:val[s],own:s===id}; s=PARENT[s]||null; }
+    return {v:val["*"]===0?0:1,own:false};
+  }
+  function seg(id){ var e=eff(id); return '<span class="seg" data-rs="'+esc(id)+'">'+LV.slice(0,viewer?2:3).map(function(n,i){return '<span data-lv="'+i+'" class="'+(e.v===i?('on'+i+(e.own?'':' inh')):'')+'">'+n+'</span>'}).join("")+'</span>'; }
   function node(n,depth){ var h=depth===0?'<div class="dept"><div class="hd">'+esc(n.name)+seg(n.id)+'</div>':'<div class="rw'+(depth>1?' rw2':'')+'">'+esc(n.name)+seg(n.id)+'</div>';
     (n.children||[]).forEach(function(c){ h+=node(c,depth+1); }); if(depth===0) h+='</div>'; return h; }
-  el.innerHTML='<div class="presets">'+PRESETS.map(function(p,i){return '<span data-preset="'+i+'">'+esc(p[0])+'</span>'}).join("")+'</div>'+RTREE.map(function(n){return node(n,0)}).join("")
-    +'<p class="sub" style="margin:0">Подраздел без своей настройки наследует уровень отдела (показано полупрозрачно). «Закрыт» убирает раздел из меню и по ссылке, «правка» открывает «Изменить через Claude», версии и планы.</p>';
+  el.innerHTML='<div class="presets">'+PRESETS.map(function(p,i){if(viewer && i!==0 && i!==PRESETS.length-1) return ""; return '<span data-preset="'+i+'">'+esc(p[0])+'</span>'}).join("")+'</div>'+RTREE.map(function(n){return node(n,0)}).join("")
+    + (viewer ? '<p class="sub" style="margin:0">Доступ только для чтения. Чтобы открыть отдельные разделы, выберите «Всё закрыть», затем отметьте нужные.</p>'
+    : '<p class="sub" style="margin:0">Подраздел без своей настройки наследует уровень отдела (показано полупрозрачно). «Закрыт» убирает раздел из меню и по ссылке, «правка» открывает «Изменить через Claude», версии и планы.</p>');
   el.onclick=function(e){
-    var ps=e.target.closest("[data-preset]"); if(ps){ rightsEditor(el, Object.assign({},PRESETS[+ps.getAttribute("data-preset")][1])); return; }
+    var ps=e.target.closest("[data-preset]"); if(ps){
+      var preset=+ps.getAttribute("data-preset");
+      rightsEditor(el, viewer ? (preset===0 ? {} : {"*":0}) : Object.assign({},PRESETS[preset][1]));
+      return;
+    }
     var lv=e.target.closest("[data-lv]"); if(!lv) return; var sec=lv.closest("[data-rs]").getAttribute("data-rs"); val[sec]=+lv.getAttribute("data-lv"); rightsEditor(el, val);
   };
 }
@@ -250,16 +268,26 @@ function legacyPerms(perms, csv){ var v=Object.assign({}, perms||{}); if(!perms&
 /* выпадающий список разделов (для заявок) */
 function pickValue(el){ return el ? [].map.call(el.querySelectorAll('input:checked'), function(c){ return c.value; }).join(',') : ''; }
 function picker(el){
-  var sel=[];
-  function label(){ var names = SECTIONS.filter(function(s){ return sel.indexOf(s.id)>=0; }).map(function(s){ return s.name; });
-    return names.length ? esc(names.join(', ')) : '<span class="ph">разделы: не выбраны</span>'; }
+  var role=$("a-role-"+el.id.slice("a-sec-".length));
+  var sel=pickValue(el).split(",").filter(Boolean);
+  var options=SECTIONS;
+  var viewer=role.value==="viewer";
+  if(viewer){
+    options=[];
+    (function walk(nodes){
+      nodes.forEach(function(n){ options.push(n); if(n.children) walk(n.children); });
+    })(RTREE);
+  }
+  role.onchange=function(){ picker(el); };
+  function label(){ var names = options.filter(function(s){ return sel.indexOf(s.id)>=0; }).map(function(s){ return s.name; });
+    return names.length ? esc(names.join(', ')) : (viewer ? 'Все рабочие разделы, включая HR' : '<span class="ph">разделы: не выбраны</span>'); }
   el.innerHTML = '<button type="button">'+label()+'</button><div class="menu">'
-    + (SECTIONS.length ? SECTIONS.map(function(s){ return '<label><input type="checkbox" value="'+esc(s.id)+'"> '+esc(s.name)+'<small>'+esc(s.id)+'</small></label>'; }).join('') : '<div class="sub" style="padding:6px 8px">разделов нет</div>')
+    + (options.length ? options.map(function(s){ return '<label><input type="checkbox" value="'+esc(s.id)+'"'+(sel.includes(s.id)?' checked':'')+'> '+esc(s.name)+'<small>'+esc(s.id)+'</small></label>'; }).join('') : '<div class="sub" style="padding:6px 8px">разделов нет</div>')
     + '</div>';
   var btn = el.querySelector('button');
   btn.addEventListener('click', function(e){ e.stopPropagation(); document.querySelectorAll('.pick.open').forEach(function(o){ if(o!==el) o.classList.remove('open'); }); el.classList.toggle('open'); });
   el.querySelector('.menu').addEventListener('click', function(e){ e.stopPropagation(); });
-  el.addEventListener('change', function(){ sel = [].map.call(el.querySelectorAll('input:checked'), function(c){ return c.value; }); btn.innerHTML = label(); });
+  el.onchange=function(){ sel=pickValue(el).split(',').filter(Boolean); btn.innerHTML=label(); };
 }
 document.addEventListener('click', function(e){
   document.querySelectorAll('.pick.open').forEach(function(o){ o.classList.remove('open'); });
@@ -269,7 +297,7 @@ document.addEventListener('click', function(e){
 /* ---------- состояние ---------- */
 var TOPICS={};   // темы уведомлений в Telegram из /api/users
 var ME=null, USERS=[], PENDING=[], AUDIT=[], FILTER="all", SEL=null, PTAB="profile", NEWMODE=false, LAST_PW=null;
-var FILTERS=[["all","Все"],["admin","Админы"],["head","Руководители"],["member","Сотрудники"],["viewer","Смотрят"],["off","Отключены"]];
+var FILTERS=[["all","Все"],["admin","Админы"],["head","Руководители"],["member","Сотрудники"],["viewer","Только просмотр"],["off","Отключены"]];
 function initials(u){ var n=String(u.name||u.login||"?").trim().split(/\s+/); return ((n[0]||"")[0]||"").toUpperCase()+((n[1]||"")[0]||"").toUpperCase(); }
 function avatar(u,lg){
   var c=u.role==="admin"?" c1":u.role==="head"?" c2":"";
@@ -382,10 +410,11 @@ function renderPanel(){
       +'<label class="fld"><span>Роль</span>'+roleSelect("e-role",u.role)+'</label>'
       +'<dl class="facts"><dt>Логин</dt><dd>'+esc(u.login)+'</dd><dt>Telegram</dt><dd>'+(u.tg_id?(u.tg_username?'@'+esc(u.tg_username):'привязан'):'не привязан')+'</dd><dt>Создан</dt><dd>'+dt(u.created_at)+'</dd><dt>Последний вход</dt><dd>'+(u.last_login?dt(u.last_login):'ещё не входил')+'</dd></dl>'
       +'<div class="fld"><span>Уведомления в Telegram</span>'+notifyBoxes(u)+'</div>'
-      +'<p class="sub" style="margin:0">Администратор видит всё и управляет пользователями. Руководитель и сотрудник меняют вид только в разделах с «правкой», «смотрит» ничего не меняет.</p>'
+      +'<p class="sub" style="margin:0">Администратор видит всё и управляет пользователями. Руководитель и сотрудник меняют вид только в разделах с «правкой», «Только просмотр» открывает все рабочие разделы или выбранные в правах, без редактирования.</p>'
       +'</div><div id="pp-rights"'+(PTAB==="rights"?'':' hidden')+'>'+(u.role==="admin"?'<div class="note">Администратор видит и меняет всё, права ниже действуют, если роль сменить.</div>':'')+'<div class="rights" id="e-rights"></div></div>'
       +'<div class="foot"><button data-p="save">Сохранить</button><span class="sub" id="p-out"></span></div>';
     rightsEditor($("e-rights"), legacyPerms(u.perms,u.sections));
+    $("e-role").onchange=function(){ rightsEditor($("e-rights"),$("e-rights").__val); };
   } else if(PTAB==="access"){
     var self=ME&&u.login===ME.login;
     b.innerHTML='<div class="actrow"><div class="t"><b>Пароль</b><span class="sub">'+(u.must_change?'выдан временный, человек ещё не сменил':'установлен самим человеком')+'</span></div><button class="ghost" data-p="reset">Сбросить</button></div>'
@@ -411,7 +440,7 @@ function newForm(){
     +'<label class="fld"><span>Логин, латиницей</span><input id="n-login" placeholder="ivan.petrov" autocomplete="off" name="new-user-login"></label>'
     +'<label class="fld"><span>Имя</span><input id="n-name" placeholder="Иван Петров" autocomplete="off" name="new-user-name"></label>'
     +'<label class="fld"><span>Роль</span>'+roleSelect("n-role","member")+'</label>'
-    +'<p class="sub" style="margin:0">Права по разделам настроите сразу после создания, панель откроется на вкладке «Права».</p>'
+    +'<p class="sub" style="margin:0">Права по разделам настроите сразу после создания. У роли «Только просмотр» изначально открыты все рабочие разделы, включая HR.</p>'
     +'<div class="foot"><button data-p="create">Создать</button><span class="sub" id="p-out"></span></div>';
 }
 $("panel").addEventListener("click",function(e){

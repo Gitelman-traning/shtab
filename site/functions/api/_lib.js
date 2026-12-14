@@ -91,23 +91,33 @@ export async function currentUser(request, env, allowTemporary = false) {
     "WHERE s.id = ? AND s.expires > ? AND u.active = 1 AND u.role!='pending' AND (u.must_change=0 OR u.temp_expires>?)"
   ).bind(sid, now(), now()).first();
   if (!row || (row.must_change && !allowTemporary)) return null;
-  row.perms = await loadPerms(env, row.login, row.sections);
+  row.perms = await loadPerms(env, row.login, row.sections, row.role);
   return row;
 }
 
 // ---------- права по разделам ----------
 // дерево разделов: подраздел наследует уровень отдела, если своей строки нет
-export const SECTIONS = ["hub", "tasks", "sales", "sales.l1", "sales.l2", "sales.l2.okk", "marketing", "marketing.instagram", "marketing.telegram", "marketing.influence", "marketing.youtube", "marketing.youtube.deals", "marketing.fb", "marketing.sitechat", "marketing.site", "hr", "hr.structure", "hr.events", "hr.leave", "hr.team", "guide", "status", "users", "tags", "budget", "dashboard"];
-const PARENT = { "sales.l1": "sales", "sales.l2": "sales", "sales.l2.okk": "sales.l2", "marketing.instagram": "marketing", "marketing.telegram": "marketing", "marketing.influence": "marketing", "marketing.youtube": "marketing", "marketing.youtube.deals": "marketing.youtube", "marketing.fb": "marketing", "marketing.sitechat": "marketing", "marketing.site": "marketing", "hr.structure": "hr", "hr.events": "hr", "hr.leave": "hr", "hr.team": "hr" };
+export const SECTIONS = ["hub", "tasks", "sales", "sales.l1", "sales.l2", "sales.l2.okk", "marketing", "marketing.instagram", "marketing.telegram", "marketing.telegram.materials", "marketing.telegram.analytics", "marketing.influence", "marketing.youtube", "marketing.youtube.deals", "marketing.fb", "marketing.sitechat", "marketing.site", "hr", "hr.structure", "hr.events", "hr.leave", "hr.team", "guide", "status", "users", "tags", "budget", "dashboard"];
+const PARENT = { "sales.l1": "sales", "sales.l2": "sales", "sales.l2.okk": "sales.l2", "marketing.instagram": "marketing", "marketing.telegram": "marketing", "marketing.telegram.materials": "marketing.telegram", "marketing.telegram.analytics": "marketing.telegram", "marketing.influence": "marketing", "marketing.youtube": "marketing", "marketing.youtube.deals": "marketing.youtube", "marketing.fb": "marketing", "marketing.sitechat": "marketing", "marketing.site": "marketing", "hr.structure": "hr", "hr.events": "hr", "hr.leave": "hr", "hr.team": "hr" };
 // закрытые по умолчанию: видят только те, кому выдано явно, или у кого «правка» на отделе (сотрудники HR, ведущие YouTube)
 const PRIVATE = { "hr.team": "hr", "marketing.youtube.deals": "marketing.youtube" };
 
-export async function loadPerms(env, login, sectionsCsv) {
+// Для читателя выбранные при подтверждении разделы образуют закрытый список.
+export function viewerSelection(csv) {
+  const names = String(csv || "").split(",").map(s => s.trim()).filter(Boolean);
+  if (!names.length) return {};
+  const perms = { "*": 0 };
+  for (const name of names) if (SECTIONS.includes(name)) perms[name] = 1;
+  return perms;
+}
+
+export async function loadPerms(env, login, sectionsCsv, role) {
   const rows = await env.DB.prepare("SELECT section, level FROM perms WHERE login = ?").bind(login).all();
   const p = {};
   for (const r of (rows.results || [])) p[r.section] = Number(r.level);
   // старое поле sections (через запятую) = право редактирования, пока не задано явно
   if (!Object.keys(p).length && sectionsCsv) {
+    if (role === "viewer") return viewerSelection(sectionsCsv);
     for (const s of String(sectionsCsv).split(",").map((x) => x.trim()).filter(Boolean)) p[s] = 2;
   }
   return p;
@@ -122,6 +132,17 @@ export function level(user, section) {
   if (user.role === "admin") return 2;
   if (section === "users" || section === "tags" || section === "budget" || section === "dashboard") return 0;   // dashboard — личный дашборд Никиты
   const p = user.perms || {};
+  if (user.role === "viewer") {
+    // Выбор отдельных подразделов не открывает их родителей. Правка исключена
+    // даже при смене роли пользователя со старыми правами уровня 2.
+    let key = section;
+    while (key) {
+      if (p[key] != null) return p[key] > 0 ? 1 : 0;
+      if (PRIVATE[key] && p["*"] === 0) return 0;
+      key = PARENT[key];
+    }
+    return p["*"] === 0 ? 0 : 1;
+  }
   if (PRIVATE[section]) {
     if (p[section] != null) return p[section];
     return (p[PRIVATE[section]] ?? 0) >= 2 ? 2 : 0;
@@ -148,6 +169,8 @@ export function sectionOf(pathname) {
   if (p.startsWith("/sales/l1")) return "sales.l1";
   if (p.startsWith("/sales")) return "sales";
   if (p.startsWith("/marketing/youtube/deals")) return "marketing.youtube.deals";
+  const telegram = /^\/marketing\/telegram\/(materials|analytics)(?:\/|$)/.exec(p);
+  if (telegram) return "marketing.telegram." + telegram[1];
   const mk = /^\/marketing\/([a-z]+)/.exec(p);
   if (mk) return "marketing." + mk[1];
   if (p.startsWith("/marketing")) return "marketing";

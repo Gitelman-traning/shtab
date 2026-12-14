@@ -11,14 +11,14 @@
 //     unwatch {id} / watch {id} — выйти из наблюдения / снова наблюдать
 //     project {pid?, name, about, members[], archived}  — завести или изменить проект, только админ
 // Статусы: new ждёт → work в работе → review на контроле (если ставил другой) → done; deferred отложена; cancelled отменена.
-import { json, bad, currentUser, isAdmin, audit, now } from "../_lib.js";
+import { json, bad, currentUser, canView, isAdmin, audit, now } from "../_lib.js";
 import { STATUS, OPEN, today, cleanDue, dueText, loadPeople, teamOf, roleIn, loadProjects, watchMap, link, notify } from "./_tasks.js";
 
 const str = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
 
 async function who(request, env) {
   const user = await currentUser(request, env);
-  if (!user) return null;
+  if (!user || !canView(user, "tasks")) return null;
   return user;
 }
 
