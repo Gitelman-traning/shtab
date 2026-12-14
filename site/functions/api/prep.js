@@ -143,7 +143,7 @@ export async function onRequestGet(context) {
   } catch (e) { /* таблицы разборов может ещё не быть */ }
   // диагност не определён — копия на Второй линии могла появиться позже; дотягиваем прямо здесь, не дожидаясь сборщика
   const pending = rows.filter((r) => (!r.manager || r.manager === "Администратор") && r.status === "ready").slice(0, 3);   // 23.10: «Администратор» — копия ещё не распределена
-  if (pending.length && amoToken(env)) {
+  if (user.role !== "viewer" && pending.length && amoToken(env)) {
     const work = (async () => {
       for (const r of pending) {
         try {

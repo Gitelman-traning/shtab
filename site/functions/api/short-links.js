@@ -70,7 +70,7 @@ export async function onRequestGet({ request, env }) {
   const user = await canRead(request, env);
   if (!user || level(user, SECTION) < 1) return bad("нет доступа", 401);
   const items = await load(env);
-  return json({ ok: true, items: view(items).reverse(), base: BASE + PREFIX, can_edit: level(user, SECTION) >= 2, me: user.login, can_create: user.login !== "shared" });
+  return json({ ok: true, items: view(items).reverse(), base: BASE + PREFIX, can_edit: level(user, SECTION) >= 2, me: user.login, can_create: user.role !== "viewer" && user.login !== "shared" });
 }
 
 export async function onRequestPost({ request, env }) {

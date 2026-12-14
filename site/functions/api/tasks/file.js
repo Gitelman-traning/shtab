@@ -4,7 +4,7 @@
 //   POST /api/tasks/file?task=N               — скриншот задачи: тело — картинка (png, jpeg, webp, gif до 5 МБ), имя в заголовке x-name
 //   POST /api/tasks/file?task=N&comment=M     — файл любого типа до 10 МБ к своему комментарию M (task_log.id)
 //   POST /api/tasks/file?del=N                — удалить: кто прикрепил, постановщик или админ
-import { json, bad, currentUser, isAdmin, now } from "../_lib.js";
+import { json, bad, currentUser, canView, isAdmin, now } from "../_lib.js";
 import { access } from "./_tasks.js";
 
 const IMAGES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -21,6 +21,7 @@ async function taskFor(env, user, id) {
 export async function onRequestGet({ request, env }) {
   const user = await currentUser(request, env);
   if (!user) return bad("нужен личный вход", 401);
+  if (!canView(user, "tasks")) return bad("раздел закрыт", 403);
   const url = new URL(request.url);
   const f = await env.DB.prepare("SELECT * FROM task_files WHERE id = ?").bind(Number(url.searchParams.get("id") || 0)).first();
   if (!f) return bad("файла нет", 404);
@@ -39,6 +40,7 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPost({ request, env }) {
   const user = await currentUser(request, env);
   if (!user) return bad("нужен личный вход", 401);
+  if (!canView(user, "tasks")) return bad("раздел закрыт", 403);
   const url = new URL(request.url);
   const at = now();
   const log = (task, kind, text) => env.DB.prepare("INSERT INTO task_log (task, at, login, kind, text) VALUES (?,?,?,?,?)").bind(task, at, user.login, kind, text).run();

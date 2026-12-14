@@ -12,7 +12,13 @@
 .tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--gold-b);font-weight:600}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:18px;align-items:start}
 .grid>.card{min-width:0}
-@media (max-width:1100px){.grid{grid-template-columns:1fr}}
+.view-only .grid{grid-template-columns:1fr}
+.view-only #mcard:not(.editing),.view-only #t-p .card:last-child:not(.editing),
+.view-only #mf-edit,.view-only #file,.view-only #filehint,.view-only #pd-drop input,.view-only #pd-drop p,.view-only .acts,
+.view-only form button:not(#post-preview button),.view-only .card:has(#dbf),.view-only .bot-picker{display:none!important}
+.view-only .grid:has(.card.editing){grid-template-columns:minmax(0,1fr) minmax(0,560px)}
+.view-only form :disabled{color:var(--ink);opacity:1}
+@media (max-width:1100px){.grid,.view-only .grid:has(.card.editing){grid-template-columns:1fr}}
 .f label{display:block;font-size:12px;font-weight:600;color:var(--dim);margin:12px 0 5px}.f label:first-child{margin-top:0}
 .f input[type=text],.f textarea,.f select{width:100%;font:inherit;font-size:14px;color:var(--ink);background:var(--page);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .f textarea{min-height:90px;resize:vertical}
@@ -60,7 +66,7 @@
 .post-option{margin-top:8px}
 </style>
 </head>
-<body>
+<body class="view-only">
 <div class="layout">
 <aside class="side" id="side"></aside>
 <div class="pane">
@@ -384,13 +390,31 @@ mf.onsubmit = async function(e){
 // Поиск без учёта регистра и ё/е; все слова запроса должны найтись.
 function norm(t){ return String(t || "").toLowerCase().replace(/ё/g, "е"); }
 function hit(q, parts){ q = norm(q).trim(); if (!q) return true; var h = norm(parts.join(" ")); return q.split(/\s+/).every(function(w){ return h.indexOf(w) >= 0; }); }
-var mats = [];
+var mats = [], viewOnly = true;
+function showDetails(form) {
+  if (!viewOnly) return;
+  form.closest(".card").classList.add("editing");
+  const drop = form.querySelector("#pd-drop");
+  if (drop) drop.ondrop = e => e.preventDefault();
+  form.querySelectorAll("input,select,textarea").forEach(function(field) {
+    if (field.closest("#post-preview")) return;
+    if (field.type === "text" || field.type === "textarea") field.readOnly = true;
+    else field.disabled = true;
+  });
+}
+function openMaterial(row) {
+  editMaterial(row, true);
+  if (viewOnly) {
+    document.getElementById("mf-title").textContent = row.title || row.key;
+    showDetails(mf);
+  }
+}
 function renderMaterials(){
   var q = document.getElementById("mq").value, rows = mats.filter(function(m){ return hit(q, [m.title, m.key, m.note, m.text, m.file_name, m.list_key]); });
   document.getElementById("mlist").innerHTML = rows.length ? '<ul class="material-list">'
-    + rows.map(function(m){ return '<li class="material-row"><div class="material-head"><div class="material-title"><b>' + esc(m.title) + '</b>' + (m.active ? '' : ' <span class="pill">' + (isPostDraft(m) ? 'черновик' : 'выключен') + '</span>') + '</div><button type="button" class="btn ghost" data-k="' + esc(m.key) + '" aria-label="Изменить материал «' + esc(m.title || m.key) + '»">Изменить</button></div>' + (m.note ? '<div class="mnote">' + esc(m.note) + '</div>' : '') + (isPostDraft(m) ? '' : '<div class="mono">' + esc(link(m.key)) + '</div>') + (m.file_name ? '<div class="note">📎 ' + esc(m.file_name) + '</div>' : '') + '<div class="material-meta"><span>Выдача: ' + esc(condLabel(m)) + '</span><span>Получили: ' + (m.got || 0) + '</span></div></li>'; }).join("")
+    + rows.map(function(m){ return '<li class="material-row"><div class="material-head"><div class="material-title"><b>' + esc(m.title) + '</b>' + (m.active ? '' : ' <span class="pill">' + (isPostDraft(m) ? 'черновик' : 'выключен') + '</span>') + '</div><button type="button" class="btn ghost" data-k="' + esc(m.key) + '" aria-label="' + (viewOnly ? 'Посмотреть' : 'Изменить') + ' материал «' + esc(m.title || m.key) + '»">' + (viewOnly ? 'Посмотреть' : 'Изменить') + '</button></div>' + (m.note ? '<div class="mnote">' + esc(m.note) + '</div>' : '') + (isPostDraft(m) ? '' : '<div class="mono">' + esc(link(m.key)) + '</div>') + (m.file_name ? '<div class="note">📎 ' + esc(m.file_name) + '</div>' : '') + '<div class="material-meta"><span>Выдача: ' + esc(condLabel(m)) + '</span><span>Получили: ' + (m.got || 0) + '</span></div></li>'; }).join("")
     + '</ul>' : '<p class="empty">' + (mats.length ? "ничего не нашлось" : "материалов пока нет") + '</p>';
-  document.querySelectorAll("#mlist button[data-k]").forEach(function(b){ b.onclick = function(){ editMaterial(mats.find(function(m){ return m.key === b.dataset.k; }), true); }; });
+  document.querySelectorAll("#mlist button[data-k]").forEach(function(b){ b.onclick = function(){ openMaterial(mats.find(function(m){ return m.key === b.dataset.k; })); }; });
 }
 document.getElementById("mq").oninput = renderMaterials;
 function loadMaterials(open){
@@ -437,9 +461,11 @@ function loadPolls(){
   return get("polls").then(function(j){
     polls = j.rows || []; fillPolls();
     document.getElementById("plist").innerHTML = polls.length ? '<table><thead><tr><th>Опрос</th><th class="num">Вопросов</th><th></th></tr></thead><tbody>'
-      + polls.map(function(p){ return '<tr><td><b>' + esc(p.title || p.key) + '</b><div class="mono">' + esc(p.key) + '</div></td><td class="num">' + JSON.parse(p.questions).length + '</td><td><button class="btn ghost" data-k="' + esc(p.key) + '">изменить</button></td></tr>'; }).join("")
+      + polls.map(function(p){ return '<tr><td><b>' + esc(p.title || p.key) + '</b><div class="mono">' + esc(p.key) + '</div></td><td class="num">' + JSON.parse(p.questions).length + '</td><td><button class="btn ghost" data-k="' + esc(p.key) + '">' + (viewOnly ? 'Посмотреть' : 'изменить') + '</button></td></tr>'; }).join("")
       + '</tbody></table>' : '<p class="empty">опросов пока нет</p>';
-    document.querySelectorAll("#plist button[data-k]").forEach(function(b){ b.onclick = function(){ editPoll(polls.find(function(p){ return p.key === b.dataset.k; })); }; });
+    document.querySelectorAll("#plist button[data-k]").forEach(function(b){ b.onclick = function(){ editPoll(polls.find(function(p){ return p.key === b.dataset.k; }));
+      showDetails(pf);
+      if (viewOnly) pf.scrollIntoView({block:"nearest"}); }; });
   });
 }
 
@@ -482,15 +508,23 @@ function loadLists(){
   get("lists").then(function(j){ lists = j.rows || []; renderLists(); });
 }
 
-get("bots").then(function(j){
+document.addEventListener("submit", function(e) {
+  if (viewOnly) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+Promise.all([fetch("/api/me").then(function(r){ return r.json(); }), get("bots")]).then(function(results){
+  var permissions = results[0].user?.perms || {};
+  viewOnly = permissions["marketing.telegram.materials"] !== 2;
+  document.body.classList.toggle("view-only", viewOnly);
+  document.getElementById("dbf").closest(".card").hidden = permissions["marketing.telegram"] !== 2;
+  var j = results[1];
   bots = (j.rows || []).filter(function(b){ return b.connected && b.status === "ours"; });
   // В настройках стандартных кнопок ботов первым показываем Поток.
   bots.sort(function(a, b){ return (b.key === "PotokGitelmanabot") - (a.key === "PotokGitelmanabot") || String(a.title || a.key).localeCompare(String(b.title || b.key)); });
-  document.getElementById("stamp").textContent = bots.length + " бот(ов) на движке";
+  document.getElementById("stamp").textContent = viewOnly ? "Только просмотр" : bots.length + " бот(ов) на движке";
   document.getElementById("dbbot").innerHTML = bots.map(function(b){ return '<option value="' + esc(b.key) + '"' + (b.key === "PotokGitelmanabot" ? " selected" : "") + '>' + esc((b.title || b.key) + " (@" + b.key + ")") + '</option>'; }).join("");
   dbLoad();
   loadPolls().then(function(){ loadMaterials(); editMaterial(null); editPoll(null); });
-});
+}).catch(function(){ say(false, "Не удалось загрузить материалы. Обновите страницу."); });
 </script>
 <script src="/nav.js"></script>
 </body>
