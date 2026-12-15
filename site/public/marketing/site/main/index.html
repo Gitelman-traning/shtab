@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Штаб · Маркетинг · Сайт · Сайт</title>
 <link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/marketing/site/main/links.css">
 <style>
 .srcs .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:9px;font-size:12.5px}.srcs .row .r{color:var(--dim);white-space:nowrap}.srcs .row .r b{color:var(--ink)}
 .bar{height:8px;border-radius:4px;background:var(--soft);position:relative;overflow:hidden;margin-top:5px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--gold-b)}
@@ -56,6 +57,25 @@ dialog.ai-dlg::backdrop{background:rgba(0,0,0,.45)}
 <main id="section-standard">
   <div class="kpis" id="kpis"></div>
   <p class="note" style="margin:-6px 0 0">Проценты в карточках — изменение к такому же прошлому периоду: у недели к прошлой неделе за те же дни, у месяца к прошлому месяцу по то же число.</p>
+  <section class="card" id="site-links" aria-labelledby="sl-heading">
+    <h2 id="sl-heading">Короткие ссылки <small>gitelman.team</small></h2>
+    <form id="sl-form" hidden>
+      <label for="sl-url">Длинная ссылка</label>
+      <div class="sl-row">
+        <input type="url" name="url" id="sl-url" placeholder="https://t.me/…" required maxlength="4096" autocomplete="off" spellcheck="false">
+        <button type="submit">Сократить</button>
+      </div>
+    </form>
+    <p id="sl-status" role="status">Загружаю ссылки…</p>
+    <div id="sl-result" hidden></div>
+    <details id="sl-history" hidden>
+      <summary>История ссылок</summary>
+      <input id="sl-search" type="search" placeholder="Номер или часть адреса" aria-label="Поиск по ссылкам" maxlength="200">
+      <div id="sl-list"></div>
+    </details>
+    <button id="sl-retry" type="button" hidden>Повторить</button>
+    <script defer src="/marketing/site/main/links.js"></script>
+  </section>
   <div class="card" id="queue" hidden><h2>Очередь статей <small>что и когда выходит</small></h2><div id="q-list"><div class="wait">Загружаю…</div></div><div id="q-msg" class="q-msg" hidden></div><div id="q-edit"></div></div>
   <div class="card" id="aiw" hidden></div>
   <div class="grid2">

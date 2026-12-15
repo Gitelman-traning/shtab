@@ -181,6 +181,9 @@ def build_sources():
             aiq.setdefault(part, []).append(l)
     for slug, key, title, host, tag, ai in [("main", "site", "Сайт", "gitelman.team", "tilda", "landing"), ("journal", "journal", "Журнал", "журнала", "журнал", "journal")]:
         page = wtpl.replace("{{TITLE}}", title).replace("{{HOST}}", host).replace("{{KEY}}", key).replace("{{TAG}}", tag)
+        links = rd(os.path.join(HERE, "site", "src", "site-links.html")) if slug == "main" else ""
+        css = '\n<link rel="stylesheet" href="/marketing/site/main/links.css">' if links else ""
+        page = page.replace("{{SITE_LINKS}}", links).replace("{{LINKS_CSS}}", css)
         page = page.replace("{{AIQ}}", json.dumps(aiq.get(ai, []), ensure_ascii=False).replace("</", "<\\/"))
         wr(os.path.join(PUB, "marketing", "site", slug, "index.html"), page)
     print("площадки сайта: 2 страницы")

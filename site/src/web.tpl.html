@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Штаб · Маркетинг · Сайт · {{TITLE}}</title>
-<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/ui.css">{{LINKS_CSS}}
 <style>
 .srcs .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:9px;font-size:12.5px}.srcs .row .r{color:var(--dim);white-space:nowrap}.srcs .row .r b{color:var(--ink)}
 .bar{height:8px;border-radius:4px;background:var(--soft);position:relative;overflow:hidden;margin-top:5px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--gold-b)}
@@ -56,7 +56,7 @@ dialog.ai-dlg::backdrop{background:rgba(0,0,0,.45)}
 <main id="section-standard">
   <div class="kpis" id="kpis"></div>
   <p class="note" style="margin:-6px 0 0">Проценты в карточках — изменение к такому же прошлому периоду: у недели к прошлой неделе за те же дни, у месяца к прошлому месяцу по то же число.</p>
-  <div class="card" id="queue" hidden><h2>Очередь статей <small>что и когда выходит</small></h2><div id="q-list"><div class="wait">Загружаю…</div></div><div id="q-msg" class="q-msg" hidden></div><div id="q-edit"></div></div>
+{{SITE_LINKS}}  <div class="card" id="queue" hidden><h2>Очередь статей <small>что и когда выходит</small></h2><div id="q-list"><div class="wait">Загружаю…</div></div><div id="q-msg" class="q-msg" hidden></div><div id="q-edit"></div></div>
   <div class="card" id="aiw" hidden></div>
   <div class="grid2">
     <div class="card srcs"><h2>Откуда пришли <small id="src-sub"></small></h2><div id="sources"></div></div>
