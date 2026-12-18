@@ -26,6 +26,7 @@
 //   POST /api/influence-links {action:"issue", row, link} | {action:"circle", row} — только администратор
 
 import { json, bad, canRead, isAdmin, canView, audit, tgSend } from "./_lib.js";
+import { crmPending, crmReady, markSync, syncInfluence } from "./_influence-crmika.js";
 
 const SECTION = "marketing.influence";
 const SHEET_ID = "1VqMEdiV7NroUIKNCRY3mnGuuTASzY7hbvgdOO86hghw";
@@ -183,7 +184,7 @@ async function externalPhrases(sa) {
 async function phraseConflict(sa, phrase, rows) {
   const p = normPhrase(phrase);
   if (!p) return "";
-  const own = rows.map(view).filter((r) => r.phrase).map((r) => ({ phrase: r.phrase, tag: r.tag, source: "заявки" }));
+  const own = rows.map(view).flatMap(r => [r.phrase, r.waText].filter(Boolean).map(phrase => ({ phrase, tag: r.tag, source: "заявки" })));
   for (const e of [...own, ...(await externalPhrases(sa)).list]) {
     const n = normPhrase(e.phrase);
     if (!n) continue;
@@ -303,6 +304,11 @@ async function deleteRequest(env, sa, x) {
     (d.values || []).forEach((v, i) => { if (v[3] === r.tag && (v[1] === r.waText || v[1] === r.phrase)) ranges[WS].push(`'${PHRASES_TAB}'!A${i + 1}:F${i + 1}`); });
   }
   for (const [id, list] of Object.entries(ranges)) if (list.length) { await sheets(sa, id, "POST", "/values:batchClear", { ranges: list }); cleared.push(...list); }
+  phrasesCache.at = 0;
+  if ((r.waText || r.phrase) && !env.GO_WORK_SHEET_ID && !env.GO_DIR_SHEET_ID && !(await syncInfluence(env, r, "delete"))) {
+    await updateCells(sa, x.row, { "Рабочие таблицы": markSync(r.tables, false) });
+    throw new Error("Таблицы очищены. CRMika не подтвердила удаление. Повторите удаление заявки.");
+  }
   const meta = await sheets(sa, SHEET_ID, "GET", "?fields=sheets.properties(sheetId,title)");
   const sid = meta.sheets.find((t) => t.properties.title === TAB).properties.sheetId;
   await sheets(sa, SHEET_ID, "POST", ":batchUpdate", { requests: [{ deleteDimension: { range: { sheetId: sid, dimension: "ROWS", startIndex: x.row - 1, endIndex: x.row } } }] });
@@ -313,6 +319,7 @@ async function amoAction(env, sa, row, hash, op, who) {
   const x = await findRequest(sa, row, hash);
   if (!x) return { ok: false, error: "заявка не найдена — возможно, уже удалена" };
   const r = view(x), when = fmtMsk(Date.now()) + (who ? ", " + who : "");
+  if (op !== "xy" && r.wa && !r.phrase && r.tables.includes(crmReady)) return { ok: false, error: "Заявка уже подключена к CRMika" };
   if (op === "d") {
     if (amoState(r.amo) === "done") return { ok: true, already: true, state: "done", tag: r.tag, line: "✅ В amo " + r.amo };
     const mark = "заведено " + when; await updateCells(sa, x.row, { "amoCRM": mark });
@@ -449,10 +456,10 @@ export async function onRequestPost({ request, env }) {
     const waiting = [types.includes("tgin") ? "ссылку TG" : "", circle.startsWith("нужен") ? "кружок" : ""].filter(Boolean);
     const status = waiting.length ? "ждёт: " + waiting.join(", ") : "выдано";
     await ensureTab(sa);
-    // В amo для WhatsApp и TG-входящего нужен блок в триггерах (текст = фраза → источник, тег) — его заводит администратор.
-    const needAmo = !!(wa || phrase);
+    // Only the separate TG-incoming workflow still needs its original manual task.
+    const needAmo = !!phrase;
     const ap = await sheets(sa, SHEET_ID, "POST", `/values/${q(TAB)}!A1:${LAST}1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-      { values: [[fmtMsk(Date.now()), tag, by, who, types.join(","), waText, wa, waLen, bot, phrase, "", status, waiting.length ? "" : by, "", circle, user.login, "", needAmo ? AMO_WAIT : ""]] });
+      { values: [[fmtMsk(Date.now()), tag, by, who, types.join(","), waText, wa, waLen, bot, phrase, "", status, waiting.length ? "" : by, "", circle, user.login, wa ? crmPending : "", needAmo ? AMO_WAIT : ""]] });
     const newRow = Number((/!A(\d+)/.exec((ap.updates && ap.updates.updatedRange) || "") || [])[1] || 0);
     await audit(env, user.login, "influence.links.save", tag, types.join(","));
 
@@ -473,8 +480,11 @@ export async function onRequestPost({ request, env }) {
       } catch (e) { reserveNote = "⚠️ Имя блогера в бот не передано: " + e.message; }
     }
     const wt = await workTables(env, sa, steps);
+    if (wa || phrase) phrasesCache.at = 0;
+    const sync = (wa || phrase) ? await syncInfluence(env, { tag, wa, waText, phrase }) : null;
+    const note = [wt.done.length && "записано: " + wt.done.join("; "), wt.failed.length && "ошибка: " + wt.failed.join("; ")].filter(Boolean).join(" · ");
     const after = (await readRows(sa)).map(view).filter((r) => r.tag === tag && r.types === types.join(",")).pop();
-    if (after) await updateCells(sa, after.row, { "Рабочие таблицы": wt.failed.length ? "ошибка: " + wt.failed.join("; ") : "записано: " + wt.done.join("; ") });
+    if (after) await updateCells(sa, after.row, { "Рабочие таблицы": wa ? markSync(note, sync) : note });
     if (wt.failed.length) await tgSend(env, adminChat(env), `Инфлюенс ${tag}: не удалось записать в рабочие таблицы — ${wt.failed.join("; ")}`);
 
     // Каждая заявка — в канал, в том же виде, как заказчики пишут в чат «Инфлюенс маркетинг».
@@ -485,7 +495,7 @@ export async function onRequestPost({ request, env }) {
       if (circle.startsWith("нужен")) parts.push(ADMIN + " кружок Паши в бота\n\nТег: " + tag + "\nБот: " + bot + "\nГде взять кружок: " + circle.slice(7)
         + (botDef && botDef.reserve ? "\n\nКак привязать: перешлите кружок в @" + botDef.key + " и ответьте меткой " + botSlug(tag) : ""));
       if (reserveNote) parts.push(reserveNote);
-      if (wa) parts.push("Выдано: WhatsApp\n\nТег: " + tag + "\n\nСообщение:\n" + waText + "\n\n" + wa + " (" + waLen + " зн.)");
+      if (wa) parts.push("WhatsApp · " + (sync ? crmReady : "⚠️ " + crmPending + ". До подтверждения не публикуйте ссылку.") + "\n\nИсточник: Интеграции\nТег: " + tag + "\n\nСообщение:\n" + waText + "\n\n" + wa + " (" + waLen + " зн.)");
       if (bot && !circle.startsWith("нужен")) parts.push("Выдано: TG-бот\n\nТег: " + tag + "\n" + bot);
       const footer = "Блогер: " + who + "\nЗаказчик: " + customer + (user.name && user.name !== customer ? " (оформил " + user.name + ")" : "")
         + (waiting.length ? "\nВыдать: " + new URL(request.url).origin + "/marketing/influence/links/" : "");
@@ -494,7 +504,22 @@ export async function onRequestPost({ request, env }) {
       if (needAmo && newRow) await tgButtons(env, adminChat(env), text, amoKeyboard("wait", newRow, await amoHash(tag, types.join(","))));
       else await tgSend(env, adminChat(env), text);
     }
-    return json({ ok: true, tag, wa, waLen, bot, waiting, tables: wt.failed.length ? "ошибка" : "ok" });
+    return json({ ok: true, tag, wa, waLen, bot, waiting, crmika: wa ? sync : null, tables: wt.failed.length ? "ошибка" : "ok" });
+  }
+
+  if (action === "sync") {
+    if (!isAdmin(user)) return bad("только для администратора", 403);
+    const find = async () => (await readRows(sa)).map(view).find(r => r.waText && r.tag === b.tag && r.row === Number(b.row));
+    const r = await find();
+    if (!r) return bad("Заявка изменилась. Обновите список.", 409);
+    if (!(await syncInfluence(env, r))) return bad("CRMika пока не подтвердила правило. Проверьте реестр фраз.", 503);
+    const current = await find();
+    if (!current || current.waText !== r.waText || current.wa !== r.wa || current.phrase !== r.phrase) return bad("Заявка изменилась", 409);
+    const patch = { "Рабочие таблицы": markSync(current.tables, true) };
+    if (!current.phrase && current.amo === AMO_WAIT) patch.amoCRM = "";
+    await updateCells(sa, current.row, patch);
+    await audit(env, user.login, "influence.links.sync", r.tag, "CRMika");
+    return json({ ok: true, crmika: true });
   }
 
   if (action === "amo") {

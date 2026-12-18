@@ -68,7 +68,7 @@
         </div>
         <p class="tabnote" id="tabnote"></p>
 
-        <label for="tag">Тег для amoCRM <span class="req">обязательно</span></label>
+        <label for="tag">Тег в CRM <span class="req">обязательно</span></label>
         <input id="tag" type="text" placeholder="16.09_Мухаммад">
         <div class="hint" id="tagnorm"></div>
         <ul class="rules">
@@ -213,7 +213,7 @@ function checkPhrase(){ clearTimeout(pt); var v = $('phrase').value.trim(); if (
 
 function list(rows){
   $('cnt').textContent = rows.length ? 'последние ' + rows.length : '';
-  var pend = rows.filter(function(r){ return String(r.status).indexOf('ждёт') === 0 || r.amo === 'ждёт заведения'; }).length;
+  var pend = rows.filter(needsAdmin).length;
   if (pend) $('cnt').innerHTML = 'последние ' + rows.length + ' · <span class="pill wait">ждут администратора: ' + pend + '</span>';
   if (!rows.length) { $('list').innerHTML = '<p class="note">Заявок пока нет</p>'; return; }
   $('list').innerHTML = rows.map(function(r){
@@ -228,6 +228,15 @@ function list(rows){
       else out += '<div class="ln"><span class="pill wait">TG-входящее: ждёт ссылку</span><div class="sub">«' + esc(r.phrase) + '»</div>' + (ME.admin ? '<div class="inl"><input type="url" placeholder="https://t.me/m/…" id="lk' + r.row + '"><button class="btn ghost act" type="button" data-a="issue" data-row="' + r.row + '">Выдать</button></div>' : '') + '</div>';
     }
     var ab = function(op, label){ return ME.admin ? ' <button class="btn ghost act" type="button" data-a="amo" data-op="' + op + '" data-row="' + r.row + '">' + label + '</button>' : ''; };
+    if (r.wa) {
+      var ready = String(r.tables).includes('CRMika подключена'), pending = String(r.tables).includes('CRMika ждёт проверки');
+      if (ready || pending || r.amo === 'ждёт заведения') {
+        out += '<div class="ln"><span class="pill ' + (ready ? 'done' : 'wait') + '">' + (ready ? 'CRMika подключена' : 'CRMika ждёт проверки') + '</span>';
+        if (ME.admin) out += ' <button class="btn ghost act" type="button" data-a="sync" data-tag="' + esc(r.tag) + '" data-row="' + r.row + '">Проверить в CRMika</button>';
+        if (!r.amo) out += ab('delete', '🗑 Удалить');
+        out += '</div>';
+      }
+    }
     if (r.amo === 'ждёт заведения') out += '<div class="ln"><span class="pill wait">amo: ждёт заведения</span>' + ab('done', '✅ Заведено') + ab('skip', '⏭ Пропустить') + ab('delete', '🗑 Удалить') + '</div>';
     else if (/^пропущено/.test(r.amo)) out += '<div class="ln"><span class="pill wait">⏭ amo: ' + esc(r.amo) + '</span>' + ab('restore', '↩ Восстановить') + ab('delete', '🗑 Удалить') + '</div>';
     else if (r.amo) out += '<div class="ln"><span class="pill done">✅ amo: ' + esc(r.amo) + '</span>' + ab('restore', '↩ Восстановить') + '</div>';
@@ -236,6 +245,12 @@ function list(rows){
   $('list').querySelectorAll('.cp').forEach(function(b){ b.onclick = function(){ copy(b, b.getAttribute('data-v'), 'Копировать'); }; });
   $('list').querySelectorAll('.act').forEach(function(b){ b.onclick = function(){
     var row = b.getAttribute('data-row'), a = b.getAttribute('data-a'), op = b.getAttribute('data-op'), body = { action: a, row: row, op: op };
+    if (a === 'sync') {
+      b.disabled = true;
+      api('POST', {action:a, row:row, tag:b.getAttribute('data-tag')}).then(function(){ msg('ok','Правило подтверждено в CRMika.'); load(); })
+        .catch(function(e){ b.disabled = false; msg('bad', esc(e.message)); });
+      return;
+    }
     if (op === 'delete' && !window.confirm('Удалить заявку? Записи в рабочих таблицах будут очищены.')) return;
     if (a === 'issue') { body.link = ($('lk' + row).value || '').trim(); if (!body.link) return; }
     b.disabled = true;
@@ -244,9 +259,10 @@ function list(rows){
   }; });
 }
 
+function needsAdmin(r){ return String(r.status).indexOf('ждёт') === 0 || r.amo === 'ждёт заведения' || String(r.tables).includes('CRMika ждёт проверки'); }
 function load(){ return api('GET').then(function(d){
   ME = d.me; list(d.rows || []);
-  var waitN = (d.rows || []).filter(function(r){ return String(r.status).indexOf('ждёт') === 0 || r.amo === 'ждёт заведения'; }).length;
+  var waitN = (d.rows || []).filter(needsAdmin).length;
   $('stamp').textContent = waitN ? 'ждут администратора: ' + waitN : 'всё выдано';
   $('reg').innerHTML = 'Реестр — <a href="' + esc(d.sheetUrl) + '" target="_blank" rel="noopener">Google Таблица, лист «' + esc(d.tab) + '»</a>.';
   var warns = [];
@@ -265,12 +281,14 @@ $('f').addEventListener('submit', function(e){
     phrase: $('phrase').value, circle: circle(), circleNote: $('circleNote').value, long: st.over, botKey: $('botsel').value })
     .then(function(d){
       var html = 'Записано: <b>' + esc(d.tag) + '</b>.';
+      if (d.wa) html += d.crmika ? '<br>CRMika подключена. Источник — Интеграции.' : '<br>CRMika ждёт проверки. Пока не публикуйте ссылку. Повторно отправлять заявку не нужно.';
+      if (d.tables === 'ошибка') html += '<br>Часть записей в таблицах требует проверки администратором.';
       var yt = isYT($('platform').value);
       if (d.wa) html += '<br>WA (' + d.waLen + ' зн.): <span class="mono">' + esc(d.wa) + '</span>' + (yt ? qrBtn(d.wa, d.tag + '_wa') : '');
       if (d.bot) html += '<br>TG-бот: <span class="mono">' + esc(d.bot) + '</span>' + (yt ? qrBtn(d.bot, d.tag + '_bot') : '');
       if (d.waiting && d.waiting.length) html += '<br>Ждёт администратора: ' + esc(d.waiting.join(', ')) + '. Готовую ссылку пришлём в Telegram.';
       html += '<br>Нужна ещё ссылка для этого блогера — переключите вкладку, тег и имя уже заполнены. <a href="#" id="clearf">Новый блогер</a>';
-      msg('ok', html); $('circleNote').value = ''; fill(); render(); load();
+      msg((d.wa && !d.crmika) || d.tables === 'ошибка' ? 'mid' : 'ok', html); $('circleNote').value = ''; fill(); render(); load();
       var cl = $('clearf'); if (cl) cl.onclick = function(ev){ ev.preventDefault(); $('tag').value = ''; $('name').value = ''; $('gen').value = ''; fill(); render(); msg('', ''); $('tag').focus(); };
     })
     .catch(function(e){ msg('bad', esc(e.message)); render(); });
