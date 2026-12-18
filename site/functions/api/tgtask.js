@@ -357,7 +357,7 @@ async function handle(env, msg) {
   const tasks = await readJson(env, K.tasks, []);
   const projects = await loadProjects(env);
 
-  if (!text || low === "/start" || /^(помощь|help|\/help)$/.test(low)) { await tgSend(env, chat, HELP); return; }
+  if (!text || low === "/start" || /^(помощь|help|\/help)$/.test(low)) { await tgSend(env, chat, (low === "/start" ? crmLoginHelp(env) : "") + HELP); return; }
   if (!from && /^(\/chats|чаты)$/.test(low)) { await listChats(env, chat); return; }
 
   if (!from && /^(\/list|список|задачи)$/.test(low)) {
@@ -622,14 +622,20 @@ export async function onRequestPost({ request, env }) {
     // не администратор: единственное, что умеет бот в личке, — принять заявку на доступ в Штаб (запасной путь к виджету на сайте)
     if (!env.DB) return json({ ok: true });
     try {
-      const req = await tgRequestAccess(env, msg.from, url.origin);
-      if (req.status === "pending") await tgSend(env, msg.chat.id, "Заявка уже отправлена, ждёт подтверждения администратора. Напишем, когда доступ откроют.");
-      if (req.status === "active") await tgSend(env, msg.chat.id, "Доступ уже есть: откройте " + url.origin + " и нажмите «Войти через Telegram».");
+      const help = /^\/start\s*$/.test(msg.text || "") ? crmLoginHelp(env) : "";
+      const req = await tgRequestAccess(env, msg.from, url.origin, help);
+      if (req.status === "pending") await tgSend(env, msg.chat.id, help + "Заявка в Штаб уже отправлена. Напишем, когда администратор откроет доступ.");
+      if (req.status === "active") await tgSend(env, msg.chat.id, help + "Доступ в Штаб уже есть. Откройте " + url.origin + " и нажмите «Войти через Telegram».");
     } catch (e) { /* молча: чужим не отвечаем ошибками */ }
     return json({ ok: true });
   }
   try { await handle(env, msg); } catch (e) { await tgSend(env, msg.chat.id, "Не получилось записать: " + (e.message || e)); }
   return json({ ok: true });
+}
+
+function crmLoginHelp(env) {
+  if (!env.CRM_STAFF_TELEGRAM_URL) return "";
+  return "CRMika · Введите код в той вкладке, где его запросили.\nЕсли кода нет, откройте https://crm.gitelman.team, проверьте email и нажмите «Получить код в Telegram». Для нового профиля выберите «Зарегистрироваться через Telegram» в разделе регистрации.\n\n";
 }
 
 export async function onRequestGet({ request, env }) {

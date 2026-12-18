@@ -322,7 +322,7 @@ export async function tgVerify(params, botToken) {
 // Заявка на доступ по аккаунту Telegram: общая для виджета на странице входа (/__tg) и для «/start» боту в личку
 // (запасной путь, когда браузер режет виджет — сторонние cookie, Safari/Яндекс). tg = {id, username, first_name, last_name, photo_url}.
 // Возвращает: "created" (заявка создана и ушла админу), "pending" (уже ждёт), "active" (доступ уже есть, {login}).
-export async function tgRequestAccess(env, tg, origin) {
+export async function tgRequestAccess(env, tg, origin, help = "") {
   const tgId = Number(tg.id);
   const fullName = [tg.first_name, tg.last_name].filter(Boolean).join(" ").slice(0, 80);
   const row = await env.DB.prepare("SELECT login, role, active FROM users WHERE tg_id = ?").bind(tgId).first();
@@ -336,7 +336,7 @@ export async function tgRequestAccess(env, tg, origin) {
     .bind(login, "", "", fullName, "pending", "", now(), tgId, tg.username || "", tg.photo_url || "").run();
   await audit(env, login, "tg.request", login, fullName + (tg.username ? " @" + tg.username : ""));
   await tgSend(env, env.TG_ADMIN_CHAT, "Штаб: заявка на доступ — " + fullName + (tg.username ? " (@" + tg.username + ")" : "") + ". Подтвердить: " + origin + "/users");
-  await tgSend(env, tgId, "Заявка на доступ в Штаб отправлена. Когда администратор подтвердит, придёт сообщение.");
+  await tgSend(env, tgId, help + "Заявка на доступ в Штаб отправлена. Когда администратор подтвердит, придёт сообщение.");
   return { status: "created", login };
 }
 

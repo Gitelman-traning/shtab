@@ -29,6 +29,19 @@ test('relay failures are retriable and do not acknowledge a lost update',async()
   const response=await routeCrmTelegram(message('/start c'+id),env,{fetcher});assert.equal(response.status,503);assert.ok(!(await response.text()).includes('sensitive'));
  }
 });
+test('plain start in the shared bot explains CRMika and Shtab separately, never issues a login code',async()=>{
+ const oldFetch=globalThis.fetch,sent=[];
+ globalThis.fetch=async(url,opts)=>{assert.ok(url.endsWith('/sendMessage'));sent.push(JSON.parse(opts.body));return Response.json({ok:true});};
+ const config={...env,TG_BOT_TOKEN:'synthetic',OKK_KV:{get:async key=>key==='dash:tg-secret'?'existing-shtab-webhook-secret':null},
+   DB:{prepare:sql=>({bind:()=>({first:async()=>sql.includes("role = 'admin'")?null:{role:'manager',active:1,login:'test'}})})}};
+ const request=new Request('https://shtab-20v.pages.dev/api/tgtask',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Bot-Api-Secret-Token':'existing-shtab-webhook-secret'},body:JSON.stringify(message('/start'))});
+ try {
+  assert.equal((await onRequestPost({request,env:config})).status,200);
+  assert.equal(sent.length,1);assert.equal(sent[0].chat_id,11);
+  assert.match(sent[0].text,/CRMika.*вкладке/);assert.match(sent[0].text,/https:\/\/crm\.gitelman\.team/);
+  assert.match(sent[0].text,/Доступ в Штаб уже есть/);assert.doesNotMatch(sent[0].text,/\d{6}/);
+ }finally{globalThis.fetch=oldFetch;}
+});
 test('shared webhook verifies existing Shtab secret before forwarding a CRM confirmation',async()=>{
  const oldFetch=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;return Response.json({ok:true});};
  const config={...env,OKK_KV:{get:async key=>key==='dash:tg-secret'?'existing-shtab-webhook-secret':null}};
