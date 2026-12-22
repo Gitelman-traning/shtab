@@ -55,6 +55,7 @@ jobs:
           LAYOUT_JSON: ${{ secrets.LAYOUT_JSON }}
           REPORT_SHEET_ID: ${{ inputs.report_sheet_id || vars.REPORT_SHEET_ID }}
           REPORT_STAMP_RANGE: ${{ vars.REPORT_STAMP_RANGE }}
+          COMBINED_DEALS_FROM: ${{ vars.COMBINED_DEALS_FROM }}
           DEALS_ONLY: ${{ inputs.deals_only }}
           SHTAB_URL: ${{ secrets.SHTAB_URL }}
           SHTAB_TOKEN: ${{ secrets.SHTAB_TOKEN }}

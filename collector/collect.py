@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Сборщик витрины Штаба из выгрузки amoCRM.
+Сборщик витрины Штаба из выгрузок сделок.
 
 Читает лист с выгрузкой сделок и лист с участниками по потокам, считает по дням
 те же цифры, что идут в ежедневный отчёт, и отправляет точки в витрину (/api/ingest).
@@ -128,10 +128,26 @@ def cell(row, idx):
 
 # ---------- сделки → точки по дням ----------
 
+def combined_start():
+    value = os.environ.get("COMBINED_DEALS_FROM", "").strip()
+    return dt.date.fromisoformat(value) if value else dt.date.max
+
+
 def deal_points(values, day_from, day_to, sheet_id=None):
     L = LAYOUT
     c = {k: col_index(v) for k, v in L["cols"].items()}
-    rows = read(values, sheet_id or L["sheet_id"], "'%s'!A%d:%s" % (L["export_tab"], L["first_row"], L.get("last_col", "AZ")))
+    ref = None
+    if day_to >= combined_start():
+        from combined_deals import combined_rows
+        try:
+            rows, L, c, ref = combined_rows(read, values, sheet_id or L["sheet_id"], L,
+                                           day_to, combined_start(), parse_date)
+        except Exception as exc:
+            raise CoverageError("Сверка двух CRM за %s не подтверждена. Публикация сделок остановлена."
+                                % day_to.strftime("%m.%Y")) from exc
+        log("Подтверждена сверка сделок двух CRM за %s" % day_to.strftime("%m.%Y"))
+    else:
+        rows = read(values, sheet_id or L["sheet_id"], "'%s'!A%d:%s" % (L["export_tab"], L["first_row"], L.get("last_col", "AZ")))
     log("строк выгрузки: %d" % len(rows))
     lead_funnel = L["lead_funnel"]
     prefix = L["first_line_prefix"]
@@ -236,6 +252,19 @@ def deal_points(values, day_from, day_to, sheet_id=None):
                 add("l2.sales", sale_d, manager)
                 add("l2.sales", sale_d, "src:" + source)
 
+    if ref and day_to.isoformat() == ref["date"]:
+        for period, begin in (("day",day_to),("month",day_to.replace(day=1))):
+            if begin < max(day_from, combined_start()):
+                continue
+            expected = {"l1.leads": ref[period]["leads"], "mkt.leads": ref[period]["leads"],
+                        "l1.booked": ref[period]["bookings"]}
+            if period == "month" and "diagnostics" in ref:
+                expected.update({"l2.held":ref["diagnostics"]["month"]["held"],
+                                 "l2.sales":ref["diagnostics"]["month"]["sales"]})
+            for metric, value in expected.items():
+                actual = sum(n for (m,day,dim),n in counts.items() if m == metric and not dim and day >= begin.isoformat())
+                if actual != value:
+                    raise CoverageError("Итоги Штаба расходятся с отчётом по " + metric)
     # дни без событий тоже пишем нулём — иначе на графике дыра выглядит как «нет данных»
     points = []
     day = day_from
@@ -461,21 +490,49 @@ def send(points, note, plans=None):
         log("отправлено %d/%d (записано %s)" % (min(i + 500, total), total, res.get("written")))
 
 
-def verify_deal_points(points, period):
-    """Успех — только после чтения записанных дневных цифр обратно из витрины."""
+def existing_points(keys, kind, start, end):
     import requests
-    expected = {(p['metric'], p.get('dim', '')): p['value'] for p in points
-                if p['ptype'] == 'day' and p['period'] == period.isoformat()}
-    if not expected:
-        raise ValueError('Нет дневных показателей для проверки')
     response = requests.get(URL + '/api/points', headers={'Authorization': 'Bearer ' + TOKEN},
-                            params={'metric': ','.join(sorted({m for m, _ in expected})), 'ptype': 'day',
-                                    'from': period.isoformat(), 'to': period.isoformat()}, timeout=120)
+                            params={'metric': ','.join(sorted(keys)), 'ptype': kind,
+                                    'from': start, 'to': end}, timeout=120)
     response.raise_for_status()
     result = response.json()
     if not result.get('ok') or result.get('has_more') or result.get('truncated'):
-        raise RuntimeError('Витрина не подтвердила дневные показатели')
-    actual = {(p['metric'], p['dim']): p['value'] for p in result.get('rows', [])}
+        raise RuntimeError('Витрина не подтвердила показатели')
+    return result['rows']
+
+
+def reset_obsolete(points, first, last):
+    """The ingest API upserts. Zero obsolete breakdowns only inside a verified period."""
+    days = [p for p in points if p['ptype'] == 'day' and first <= p['period'] <= last]
+    metrics = {p['metric'] for p in days} | {'l1m.leads', 'l1m.booked', 'l1m.held'}
+    groups = [('day', first, last, metrics)]
+    months = {p['period'] for p in points if p['ptype'] == 'month' and first[:7] <= p['period'] <= last[:7]}
+    for month in sorted(months):
+        groups.append(('month', month, month, {'seg.' + k for k in ('leads','answered','q3','qual','booked','held','sales')}))
+    seen = {(p['ptype'], p['period'], p['metric'], p['dim']) for p in points}
+    for kind, start, end, keys in groups:
+        for row in existing_points(keys, kind, start, end):
+            key = (kind, row['period'], row['metric'], row['dim'])
+            if not (row['metric'] in keys and start <= row['period'] <= end and not row.get('asof')):
+                raise CoverageError('Получены показатели вне периода сверки')
+            if row['dim'] and row['value'] and key not in seen:
+                points.append(dict(ptype=kind, metric=row['metric'], period=row['period'], dim=row['dim'], value=0))
+                seen.add(key)
+    return points
+
+
+def verify_deal_points(points, period):
+    """Успех — только после чтения записанных дневных цифр обратно из витрины."""
+    first = period.isoformat()
+    if period >= combined_start():
+        first = max(combined_start().isoformat(), min(p['period'] for p in points if p['ptype'] == 'day'))
+    expected = {(p['period'], p['metric'], p.get('dim', '')): p['value'] for p in points
+                if p['ptype'] == 'day' and first <= p['period'] <= period.isoformat()}
+    if not expected:
+        raise ValueError('Нет дневных показателей для проверки')
+    rows = existing_points({m for _, m, _ in expected}, 'day', first, period.isoformat())
+    actual = {(p.get('period', first), p['metric'], p['dim']): p['value'] for p in rows}
     if any(actual.get(key) != value for key, value in expected.items()):
         raise RuntimeError('Дневные показатели записались не полностью')
     log('проверено чтением из Штаба: %d дневных показателей по %s' % (len(expected), period))
@@ -520,7 +577,11 @@ def monthly_points(day_from, day_to, sheet_for, collect, repair=False):
         end = min(day_to, start.replace(day=calendar.monthrange(start.year, start.month)[1]))
         for p in collect(start, end, sheet_for(end)):
             # Дневные значения принадлежат своему отчёту. Историю когорт обновляет последний снимок.
-            if p['ptype'] == 'day' or (end == day_to and not repair) or (repair and p['period'] == end.strftime('%Y-%m')):
+            if p['ptype'] == 'month' and end >= combined_start():
+                # A new monthly workbook has no authoritative history for past CRMika cohorts.
+                if p['period'] == end.strftime('%Y-%m'):
+                    points.append(p)
+            elif p['ptype'] == 'day' or (end == day_to and not repair) or (repair and p['period'] == end.strftime('%Y-%m')):
                 points.append(p)
         start = end + dt.timedelta(days=1)
     return points
@@ -571,7 +632,12 @@ def main():
     def per_month(producer):
         return monthly_points(day_from, day_to, sheet_for, lambda start,end,sheet: producer(values,start,end,sheet), repair=only)
     def deals(issue):
-        return per_month(deal_points), []
+        if day_to < combined_start():
+            return per_month(deal_points), []
+        first = day_from if os.environ.get('FROM') else min(day_from, max(combined_start(), day_to.replace(day=1)))
+        points = monthly_points(first, day_to, sheet_for,
+                                lambda a,b,s: deal_points(values,a,b,s), repair=only)
+        return reset_obsolete(points, max(first, combined_start()).isoformat(), day_to.isoformat()), []
     feeds = [('deals', deals)]
     if not only:
         from metrika import metrika_points
