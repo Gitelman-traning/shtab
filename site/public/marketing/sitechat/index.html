@@ -44,14 +44,14 @@
 </main>
 </div>
 </div>
-<script src="/ui.js"></script>
+<script src="/ui.js?v=report-week"></script>
 <script>
 var SRC = "GitelmanSiteChat";
 function api(q){ return fetch("/api/points?" + q, { credentials: "same-origin" }).then(function(r){ return r.json(); }); }
 var moscow = new Date(Date.now() + 3 * 3600000);
 var today = new Date(moscow.getUTCFullYear(), moscow.getUTCMonth(), moscow.getUTCDate());
 var yesterday = addDays(today, -1);
-var wkStart = monday(yesterday), wkPrevStart = addDays(wkStart,-7), wkPrevEnd = addDays(yesterday,-7);
+var wkStart = reportWeekStart(yesterday), wkPrevStart = addDays(wkStart,-7), wkPrevEnd = addDays(yesterday,-7);
 var monthStart = new Date(yesterday.getFullYear(), yesterday.getMonth(), 1);
 var pmStart = new Date(monthStart.getFullYear(), monthStart.getMonth()-1, 1);
 var pmEnd = new Date(pmStart.getFullYear(), pmStart.getMonth(), Math.min(yesterday.getDate(), new Date(pmStart.getFullYear(), pmStart.getMonth()+1, 0).getDate()));

@@ -142,7 +142,7 @@ function api(q){ return fetch("/api/points?" + q, { headers: HEADERS, credential
 function iso(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
 function addDays(d,n){ var x = new Date(d); x.setDate(x.getDate()+n); return x; }
 function dmy(d){ return String(d.getDate()).padStart(2,"0") + "." + String(d.getMonth()+1).padStart(2,"0"); }
-function monday(d){ var x = new Date(d); var wd = (x.getDay()+6)%7; x.setDate(x.getDate()-wd); return x; }
+function reportWeekStart(d){ return addDays(d, -((d.getDay()+5)%7)); } // Отчёт со вторника по понедельник
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]}); }
 function pct(a,b){ return b ? Math.round(100*a/b) : null; }
 function fmtPct(p){ return p==null ? "—" : p + "%"; }
@@ -154,7 +154,7 @@ function delta(cur, prev){
 }
 var today = new Date(); today.setHours(0,0,0,0);
 var yesterday = addDays(today, -1);
-var wkStart = monday(yesterday), wkPrevStart = addDays(wkStart,-7), wkPrevEnd = addDays(yesterday,-7);
+var wkStart = reportWeekStart(yesterday), wkPrevStart = addDays(wkStart,-7), wkPrevEnd = addDays(yesterday,-7);
 var monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
 var pmStart = new Date(today.getFullYear(), today.getMonth()-1, 1);
 var pmEnd = new Date(pmStart.getFullYear(), pmStart.getMonth(), Math.min(yesterday.getDate(), new Date(pmStart.getFullYear(), pmStart.getMonth()+1, 0).getDate()));

@@ -145,7 +145,7 @@ var GNAME = { org: "органика", paid: "платный", other: "проч�
 function iso(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
 function addDays(d,n){ var x = new Date(d); x.setDate(x.getDate()+n); return x; }
 function dmy(d){ return String(d.getDate()).padStart(2,"0") + "." + String(d.getMonth()+1).padStart(2,"0"); }
-function monday(d){ var x = new Date(d); var wd = (x.getDay()+6)%7; x.setDate(x.getDate()-wd); return x; }
+function reportWeekStart(d){ return addDays(d, -((d.getDay()+5)%7)); } // Отчёт со вторника по понедельник
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]}); }
 function delta(cur, prev){
   if (prev == null || cur == null) return "";
@@ -155,7 +155,7 @@ function delta(cur, prev){
 }
 var today = new Date(); today.setHours(0,0,0,0);
 var yesterday = addDays(today, -1);
-var wkStart = monday(yesterday), wkPrevStart = addDays(wkStart,-7), wkPrevEnd = addDays(yesterday,-7);
+var wkStart = reportWeekStart(yesterday), wkPrevStart = addDays(wkStart,-7), wkPrevEnd = addDays(yesterday,-7);
 var monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
 var pmStart = new Date(today.getFullYear(), today.getMonth()-1, 1);
 var pmEnd = new Date(pmStart.getFullYear(), pmStart.getMonth(), Math.min(yesterday.getDate(), new Date(pmStart.getFullYear(), pmStart.getMonth()+1, 0).getDate()));
@@ -165,7 +165,7 @@ var from = pmStart < histStart ? pmStart : histStart;
 api("metric=mkt.leads&ptype=day&from=" + iso(from) + "&to=" + iso(yesterday)).then(function(res){
   if (!res.ok) { document.getElementById("kpis").innerHTML = '<div class="kpi"><span class="nm">Нет доступа к витрине</span></div>'; return; }
   var src = {};   // source → {date → value}; '' = всего
-  res.rows.forEach(function(r){ (src[r.dim] = src[r.dim] || {})[r.period] = r.value; });
+  res.rows.forEach(function(r){ if (/^(tag|utm):/.test(r.dim)) return; (src[r.dim] = src[r.dim] || {})[r.period] = r.value; });
   render(src);
 });
 function sumS(tbl, a, b){ var s = 0, d = new Date(a); while (d <= b) { s += (tbl && tbl[iso(d)]) || 0; d = addDays(d,1); } return s; }

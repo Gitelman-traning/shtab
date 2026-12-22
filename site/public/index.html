@@ -192,7 +192,7 @@ var MONTHS_N = ["Январь","Февраль","Март","Апрель","Ма�
 function iso(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
 function addDays(d,n){ var x = new Date(d); x.setDate(x.getDate()+n); return x; }
 function dmy(d){ return String(d.getDate()).padStart(2,"0") + "." + String(d.getMonth()+1).padStart(2,"0"); }
-function monday(d){ var x = new Date(d); var wd = (x.getDay()+6)%7; x.setDate(x.getDate()-wd); return x; }
+function reportWeekStart(d){ return addDays(d, -((d.getDay()+5)%7)); } // Отчёт со вторника по понедельник
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]}); }
 function pct(a,b){ return b ? Math.round(100*a/b) : null; }
 function fmtPct(p){ return p==null ? "—" : p + "%"; }
@@ -206,7 +206,7 @@ function delta(cur, prev){
 
 var today = new Date(); today.setHours(0,0,0,0);
 var yesterday = addDays(today, -1);
-var from = addDays(monday(today), -7*9);          // 9 недель назад от понедельника текущей недели
+var from = addDays(reportWeekStart(today), -7*9);          // 9 недель назад от начала отчётной недели
 var monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
 var prevMonthStart = new Date(today.getFullYear(), today.getMonth()-1, 1);
 
@@ -220,7 +220,7 @@ Promise.all([
   if (!res[0].ok) { document.getElementById("kpis").innerHTML = '<div class="kpi"><span class="nm">Нет доступа к витрине</span><span class="empty">Откройте страницу после входа по паролю.</span></div>'; return; }
   var day = {};      // metric → {date → value}
   res[0].rows.forEach(function(r){ (day[r.metric] = day[r.metric] || {})[r.period] = r.value; });
-  var srcRows = (res[1].rows || []).filter(function(r){ return r.dim; });
+  var srcRows = (res[1].rows || []).filter(function(r){ return r.dim && !/^(tag|utm):/.test(r.dim); });
   var pay = res[2].rows || [];
   render(day, srcRows, pay);
   renderPlan(res[3] || {});
@@ -309,8 +309,8 @@ function render(day, srcRows, pay){
   var last = Object.keys(day["mkt.leads"]||{}).sort().pop();
   document.getElementById("stamp").textContent = last ? "данные по " + last.split("-").reverse().join(".") : "данных нет";
 
-  // периоды: вчера; неделя пн—вчера и такая же прошлая; месяц с 1-го по вчера и такой же прошлый
-  var wkStart = monday(yesterday), wkPrevStart = addDays(wkStart,-7), wkPrevEnd = addDays(yesterday,-7);
+  // периоды: вчера; неделя вт—вчера и такая же прошлая; месяц с 1-го по вчера и такой же прошлый
+  var wkStart = reportWeekStart(yesterday), wkPrevStart = addDays(wkStart,-7), wkPrevEnd = addDays(yesterday,-7);
   var mtdDays = yesterday.getDate();
   var pmStart = prevMonthStart, pmEnd = new Date(pmStart.getFullYear(), pmStart.getMonth(), Math.min(mtdDays, new Date(pmStart.getFullYear(), pmStart.getMonth()+1, 0).getDate()));
   var M = [["mkt.leads","Лиды","из отчёта маркетинга"],["l1.booked","Назначено диагностик","Первая линия"],["l2.held","Проведено диагностик","Вторая линия"],["l2.sales","Продажи","прислали чек"]];

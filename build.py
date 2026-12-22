@@ -110,12 +110,12 @@ VIT_JS = r"""
   function iso(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
   function addDays(d,n){var x=new Date(d);x.setDate(x.getDate()+n);return x}
   function dmy(d){return String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")}
-  function monday(d){var x=new Date(d);var wd=(x.getDay()+6)%7;x.setDate(x.getDate()-wd);return x}
+  function reportWeekStart(d){ return addDays(d, -((d.getDay()+5)%7)); } // Отчёт со вторника по понедельник
   function pct(a,b){return b?Math.round(100*a/b):null}function fp(p){return p==null?"—":p+"%"}
   function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
   function api(q){return fetch("/api/points?"+q,{credentials:"same-origin"}).then(function(r){return r.json()})}
   var today=new Date();today.setHours(0,0,0,0);var y=addDays(today,-1);
-  var wk=monday(y),ms=new Date(today.getFullYear(),today.getMonth(),1),h8=addDays(wk,-56);
+  var wk=reportWeekStart(y),ms=new Date(today.getFullYear(),today.getMonth(),1),h8=addDays(wk,-56);
   var from=ms<h8?ms:h8;
   function sum(t,m,a,b){var s=0,d=new Date(a);while(d<=b){s+=(t[m]&&t[m][iso(d)])||0;d=addDays(d,1)}return s}
   Promise.all([api("metric=l2.held,l2.sales&ptype=day&dim=&from="+iso(from)+"&to="+iso(y)),api("metric=l2.held,l2.sales&ptype=day&from="+iso(h8)+"&to="+iso(y))]).then(function(res){

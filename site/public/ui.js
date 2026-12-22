@@ -9,6 +9,7 @@ function iso(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(
 function addDays(d,n){ var x = new Date(d); x.setDate(x.getDate()+n); return x; }
 function dmy(d){ return String(d.getDate()).padStart(2,"0") + "." + String(d.getMonth()+1).padStart(2,"0"); }
 function monday(d){ var x = new Date(d); var wd = (x.getDay()+6)%7; x.setDate(x.getDate()-wd); return x; }
+function reportWeekStart(d){ return addDays(d, -((d.getDay()+5)%7)); } // Отчёт со вторника по понедельник
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]}); }
 function pct(a,b){ return b ? Math.round(100*a/b) : null; }
 function fmtPct(p){ return p==null ? "—" : p + "%"; }

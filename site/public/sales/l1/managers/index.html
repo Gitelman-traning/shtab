@@ -40,12 +40,12 @@
 </main>
 </div>
 </div>
-<script src="/ui.js"></script>
+<script src="/ui.js?v=report-week"></script>
 <script>
 function api(q){ return fetch("/api/points?" + q, { credentials: "same-origin" }).then(function(r){ return r.json(); }); }
 var today = new Date(); today.setHours(0,0,0,0);
 var yesterday = addDays(today, -1);
-var wkStart = monday(yesterday);
+var wkStart = reportWeekStart(yesterday);
 var monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
 var histStart = addDays(wkStart, -7*8);
 var from = monthStart < histStart ? monthStart : histStart;
