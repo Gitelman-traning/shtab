@@ -221,7 +221,32 @@ def main():
         log("SHTAB_URL/SHTAB_TOKEN не заданы — записан только youtube.local.json")
         return
     publish(rows, paid, drop, started, receipts)
+    check_dashboard(paid, receipts, rows)
     log("отправлено в витрину")
+
+
+def check_dashboard(paid, receipts, changed):
+    # The nightly amo import is independent of the Sheets job and can finish later.
+    endpoint = URL + "/api/youtube-month"
+    headers = {"Authorization": "Bearer " + STOKEN}
+    audit = dict(payments=[[r["id"], r["price"], r["closed_at"] or 0] for r in paid],
+                 receipts=list(receipts.items()),
+                 changes=[[r["id"], r["meeting"], r["paid"], r["price"], r["closed_at"] or 0] for r in changed])
+    for attempt in range(3):
+        try:
+            response = requests.post(endpoint, headers=headers, json={"check": True, "amo": audit}, timeout=90)
+            response.raise_for_status()
+            check = response.json()
+            if check["ok"] and check["receipts"]:
+                log("Сверка YouTube после обновления amoCRM по %s: %s" % (check["through"], check["total"]))
+                return
+        except (requests.RequestException, ValueError, KeyError):
+            pass
+        if attempt < 2:
+            time.sleep(35)
+    day = dt.datetime.now(MSK).date() - dt.timedelta(days=1)
+    requests.post(endpoint, headers=headers, json={"alert": str(day), "state": "partial"}, timeout=30).raise_for_status()
+    raise RuntimeError("Сверка YouTube с маркетингом после загрузки amoCRM не прошла")
 
 
 def publish(rows, paid, drop, started, receipts=None):

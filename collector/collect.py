@@ -133,7 +133,7 @@ def combined_start():
     return dt.date.fromisoformat(value) if value else dt.date.max
 
 
-def deal_points(values, day_from, day_to, sheet_id=None):
+def deal_points(values, day_from, day_to, sheet_id=None, months=None):
     L = LAYOUT
     c = {k: col_index(v) for k, v in L["cols"].items()}
     ref = None
@@ -141,7 +141,7 @@ def deal_points(values, day_from, day_to, sheet_id=None):
         from combined_deals import combined_rows
         try:
             rows, L, c, ref = combined_rows(read, values, sheet_id or L["sheet_id"], L,
-                                           day_to, combined_start(), parse_date)
+                                           day_to, combined_start(), parse_date, months)
         except Exception as exc:
             raise CoverageError("Сверка двух CRM за %s не подтверждена. Публикация сделок остановлена."
                                 % day_to.strftime("%m.%Y")) from exc
@@ -603,6 +603,12 @@ def main():
     historical = day_to < today - dt.timedelta(days=1)
     def report(source, state, detail):
         log('%s: %s %s' % (source, state, detail))
+        if source == 'deals' and state in ('failed', 'partial') and day_to >= combined_start():
+            try:
+                warning = post('/api/youtube-month', {'alert': day_to.isoformat(), 'state': state})
+                log('Оповещение о сверке: ' + str(warning.get('status')))
+            except Exception as exc:
+                log('Не удалось передать оповещение: ' + type(exc).__name__)
         if not historical:
             post('/api/source-status', dict(source=source, state=state, detail=detail, period=day_to.isoformat(), attempt=attempt))
 
@@ -631,12 +637,20 @@ def main():
         return sheets[end]
     def per_month(producer):
         return monthly_points(day_from, day_to, sheet_for, lambda start,end,sheet: producer(values,start,end,sheet), repair=only)
+    months = []
+    def verify_reports(points, period):
+        verify_deal_points(points, period)
+        from youtube_month import verify_month
+        for pack in months:
+            verify_month(pack, post, log)
     def deals(issue):
         if day_to < combined_start():
             return per_month(deal_points), []
         first = day_from if os.environ.get('FROM') else min(day_from, max(combined_start(), day_to.replace(day=1)))
         points = monthly_points(first, day_to, sheet_for,
-                                lambda a,b,s: deal_points(values,a,b,s), repair=only)
+                                lambda a,b,s: deal_points(values,a,b,s,months), repair=only)
+        if not historical and not any(p["through"] == day_to.isoformat() for p in months):
+            raise CoverageError("Нет подтверждённого снимка YouTube за последний день")
         return reset_obsolete(points, max(first, combined_start()).isoformat(), day_to.isoformat()), []
     feeds = [('deals', deals)]
     if not only:
@@ -654,7 +668,7 @@ def main():
             ('gsc', lambda issue: (gsc_points(day_from,day_to,log,on_issue=issue), [])),
             ('webmaster', lambda issue: (webmaster_points(day_from,day_to,log,on_issue=issue), [])),
         ])
-    states=[run_feed(name,day_to,producer,report,send,verify_deal_points if name == 'deals' else None) for name,producer in feeds]
+    states=[run_feed(name,day_to,producer,report,send,verify_reports if name == 'deals' else None) for name,producer in feeds]
     if any(state in ('partial','failed') for state in states):
         raise SystemExit('Часть источников не собрана. Подробности на странице статуса Штаба.')
     log("ГОТОВО")

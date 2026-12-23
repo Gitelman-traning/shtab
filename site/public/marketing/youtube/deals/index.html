@@ -51,7 +51,7 @@ table.yt .bl{border-left:1px solid var(--line)}
 <aside class="side" id="side"></aside>
 <div class="pane">
 <header>
-  <div><div class="crumbs">Маркетинг · YouTube · <b>Сделки и выручка</b></div><h1>YouTube: сделки и выручка</h1><p class="sub">Сделки amo из YouTube: сколько пришло, сколько дошло до встречи и сколько оплатило. Только действующие Первая и Вторая линии; архивные и остальные воронки исключены. Данные с 26.07.2025, обновляются ночью.<br>YouTube-сделка — поле «Источник» = YouTube или SHORTS Youtube, либо метка utm_source / utm_medium = youtube (перешёл с YouTube на сайт и оставил заявку).</p></div>
+  <div><div class="crumbs">Маркетинг · YouTube · <b>Сделки и выручка</b></div><h1>YouTube: сделки и выручка</h1><p class="sub">Лиды, встречи и оплаты из YouTube по данным amoCRM и CRMika. Только действующие Первая и Вторая линии; архивные и остальные воронки исключены. Данные с 26.07.2025, обновляются ночью.<br>С декабря 2026 лиды совпадают со сводкой по источникам. Для встреч, чеков и оплат также учитываются SHORTS Youtube и переходы с YouTube по UTM.</p></div>
   <div class="spacer"></div>
   <div class="themer" role="group" aria-label="Тема оформления">
     <button type="button" data-set="auto" aria-pressed="true">Авто</button>
@@ -71,7 +71,7 @@ table.yt .bl{border-left:1px solid var(--line)}
     <div class="rng"><span>с</span><select id="from"></select><span>по</span><select id="to"></select></div>
   </div>
   <div class="kpis" id="kpis"></div>
-  <p class="note" style="margin:-4px 0 12px">Нажмите на любую цифру — откроется список сделок или контактов за ней со ссылками в amo.</p>
+  <p class="note" style="margin:-4px 0 12px">Нажмите на любую цифру — откроется список сделок или контактов за ней со ссылками в CRM.</p>
   <div class="card">
     <h2>По месяцам</h2>
     <div class="tw"><table class="yt" id="t-month"></table></div>
@@ -85,7 +85,7 @@ table.yt .bl{border-left:1px solid var(--line)}
     <div class="tw"><table class="yt" id="t-cont"></table></div>
     <p class="note">Метку выпуска пока почти никто не ставит, поэтому большая часть в строке «без выпуска». Когда в ссылках под видео появится utm_content, здесь будут видны отдельные выпуски.</p>
   </div>
-  <footer>Лиды считаются по дате создания сделки, встречи и оплаты — по дате закрытия. Чеки считаются по дате первого перехода в «Клиент прислал чек». Итоги за год включают месяцы, попавшие в выбранный период. Выручка — бюджет оплаченной сделки Второй линии. Расходы и окупаемость появятся во второй версии.</footer>
+  <footer>С декабря 2026 лиды считаются по первому обращению за месяц, до декабря — по дате создания сделки. Встречи и оплаты считаются по дате закрытия. Чеки считаются по дате первого перехода в «Клиент прислал чек». Итоги за год включают месяцы, попавшие в выбранный период. Выручка — бюджет оплаченной сделки Второй линии. Расходы и окупаемость появятся во второй версии.</footer>
 </main>
 </div>
 </div>
@@ -164,7 +164,7 @@ function render(){
   $("stamp").textContent = D.updated ? "обновлено " + D.updated.slice(8, 10) + "." + D.updated.slice(5, 7) + " " + D.updated.slice(11, 16) + " UTC" : "ещё не собиралось";
 }
 var TIPS = {
-  leads: "Сделки действующих Первой и Второй линий с полем «Источник» = YouTube (или SHORTS Youtube) или с меткой utm_source / utm_medium = youtube, созданные в выбранном периоде. Архивные и остальные воронки исключены. Один человек с несколькими сделками считается несколько раз — как в amo.",
+  leads: "С декабря 2026 считаем первичные обращения Первой линии с источником YouTube по той же выгрузке, что и сводка по источникам. Повторы между CRM и переходы на Вторую линию не добавляют лидов. Ранее считали сделки обеих линий по дате создания с учётом SHORTS Youtube и UTM.",
   meetings: "Из YouTube-сделок Первой линии — перешедшие в «Встреча проведена». Месяц — когда сделка туда перешла.",
   receipts: "YouTube-сделки действующей Второй линии, которые побывали на этапе «Клиент прислал чек». Каждая сделка считается один раз по дате первого перехода, в том числе после дальнейшего перехода в оплату.",
   paid: "YouTube-сделки Второй линии в «100% оплаты получено (Фин блок)» и сумма их бюджета. Месяц — когда сделка туда перешла.",
@@ -202,7 +202,7 @@ function dmyS(s){ return s ? s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slic
 function lnk(o, txt){ return '<a href="' + esc(o.url) + '" target="_blank" rel="noopener">' + esc(txt || ("#" + o.id)) + '</a>'; }
 function who(c){ return c ? lnk(c, c.name || ("контакт #" + c.id)) : '<span class="z">—</span>'; }
 function dealRows(items, m){
-  var dateLabel = m === "leads" ? "Создана" : m === "receipts" ? "Дата чека" : "Дата";
+  var dateLabel = m === "leads" ? "Дата лида" : m === "receipts" ? "Дата чека" : "Дата";
   return '<table><thead><tr><th>Сделка</th><th>Контакт</th><th>' + dateLabel + '</th><th class="hide-m">Текущий этап</th><th class="num">Бюджет</th><th class="hide-m">Откуда YouTube</th><th class="hide-m">Кампания</th></tr></thead><tbody>'
     + items.map(function(x){ return '<tr><td>' + lnk(x, x.name || ("#" + x.id)) + '<div class="dim">#' + x.id + '</div></td><td>' + who(x.contact) + '</td><td>' + dmyS(m === "leads" ? x.created : m === "receipts" ? x.receipt : x.closed || x.created) + '</td>'
       + '<td class="hide-m dim">' + esc(x.stage || "—") + '</td><td class="num">' + rub(x.price) + '</td><td class="hide-m dim">' + esc(x.how) + '</td><td class="hide-m dim">' + esc(x.campaign) + (x.content ? " · " + esc(x.content) : "") + '</td></tr>'; }).join("") + '</tbody></table>';

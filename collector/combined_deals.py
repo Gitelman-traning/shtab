@@ -158,10 +158,14 @@ def raw_tables(values, book, plan, stamp):
     return tables, {k: i for i, k in enumerate(keys)}
 
 
-def combined_rows(read, values, book, layout, through, start, parse):
+def combined_rows(read, values, book, layout, through, start, parse, months=None):
     summary = read(values, book, CONTROL)
     stamp, reference, plan = decode(summary, read(values, book, PROJECTION), through)
     tables, cols = raw_tables(values, book, plan, stamp)
     layout = dict(layout, lead_funnel=plan["layout"]["funnel"], first_line_prefix=plan["layout"]["prefix"])
     require(summary == read(values, book, CONTROL))
-    return apply(*tables, layout, cols, stamp, reference, plan, start, parse), layout, cols, reference
+    rows = apply(*tables, layout, cols, stamp, reference, plan, start, parse)
+    if months is not None and stamp == through and "youtube" in plan:
+        from youtube_month import build_month
+        months.append(build_month(stamp, plan, tables, cols))
+    return rows, layout, cols, reference
