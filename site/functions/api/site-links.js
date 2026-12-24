@@ -2,7 +2,7 @@
 // цель одного адреса, без истории, имён и прав сотрудников.
 import { audit, bad, canRead, json, level, now } from "./_lib.js";
 
-const SECTION = "marketing.site";
+const SECTION = "marketing.site.links";
 const BASE = "https://gitelman.team/";
 const CODE = /^[1-9]\d{1,8}$/;
 const LIMIT = 10;
@@ -24,8 +24,10 @@ function view(row) {
 
 async function access(request, env) {
   const user = await canRead(request, env);
-  if (!user || user.login === "shared" || user.role === "service" || level(user, SECTION) < 1) return null;
-  return { user, edit: user.role !== "viewer" && level(user, SECTION) >= 2 };
+  if (!user || user.login === "shared" || user.role === "service" || level(user, "marketing.site") < 1) return null;
+  const links = level(user, SECTION);
+  if (links < 1) return null;
+  return { user, edit: user.role !== "viewer" && links >= 2 };
 }
 
 export async function onRequestGet({ request, env }) {
@@ -49,7 +51,7 @@ export async function onRequestGet({ request, env }) {
 
 export async function onRequestPost({ request, env }) {
   const auth = await access(request, env);
-  if (!auth?.edit) return bad("Для создания ссылки нужно право редактировать раздел «Сайт».", 403);
+  if (!auth?.edit) return bad("Для создания ссылки нужно право редактировать «Короткие ссылки».", 403);
   if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return bad("Ожидается JSON", 415);
   const body = await request.json().catch(() => null);
   const url = normalize(body?.url);

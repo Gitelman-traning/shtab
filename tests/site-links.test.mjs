@@ -3,13 +3,38 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fixture, request, root, rows } from './helpers.mjs';
 import { onRequestGet, onRequestPost } from '../site/functions/api/site-links.js';
+import { onRequestPost as editArticle } from '../site/functions/api/articles.js';
+import { currentUser, effectivePerms } from '../site/functions/api/_lib.js';
 
 const path = '/api/site-links';
 const editor = () => fixture({'marketing.site': 2});
 const get = (env, query='', auth='personal') => onRequestGet({env,request:request(path+query,undefined,{auth})});
 const create = (env,url,auth='personal') => onRequestPost({env,request:request(path,{url},{auth})});
 
-test('only site editors create links and history stays private',async()=>{
+test('link editors can shorten and search without other site editing rights',async()=>{
+  const env=fixture({'marketing.telegram':2,'marketing.site.links':2});
+  const before=fixture({'marketing.telegram':2});
+  const permissions=async e=>effectivePerms(await currentUser(request('/'),e));
+  assert.deepEqual(await permissions(env),{...await permissions(before),'marketing.site.links':2});
+  assert.equal((await (await get(env)).json()).can_create,true);
+  const url='https://example.com/pdf';
+  const made=await (await create(env,url)).json();
+  assert.equal(made.created,true);
+  assert.deepEqual((await (await get(env,'?q=pdf')).json()).items,[made.item]);
+  assert.equal((await editArticle({env,request:request('/api/articles',{action:'save'})})).status,403);
+});
+
+test('links inherit site access and respect restrictions on either level',async()=>{
+  for(const [site,links,role,read] of [[2,0,'member',false],[2,1,'member',true],[1,2,'viewer',true],[0,2,'member',false]]){
+    const env=fixture({'marketing.site':site,'marketing.site.links':links},role);
+    const list=await get(env);
+    assert.equal(list.status,read?200:403);
+    if(read) assert.equal((await list.json()).can_create,false);
+    assert.equal((await create(env,'https://example.com')).status,403);
+  }
+});
+
+test('without dedicated grants only site editors create links and history stays private',async()=>{
   for (const [perms,role,read] of [[{'marketing.site':2},'viewer',true],[{'marketing.site':1},'member',true],[{'marketing.site':0,'marketing.youtube':2},'member',false]]) {
     const env=fixture(perms,role);
     assert.equal((await create(env,'https://example.com')).status,403);

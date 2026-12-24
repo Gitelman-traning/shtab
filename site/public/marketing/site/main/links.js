@@ -10,6 +10,10 @@
 
   async function request(url, options) {
     const res = await fetch(url, { ...options, signal: AbortSignal.timeout(15000) });
+    if (res.status === 403 && !options) {
+      document.getElementById("site-links").hidden = true;
+      return null;
+    }
     const data = await res.json().catch(() => null);
     if (!res.ok || !data?.ok) throw Error(data?.error || "Штаб не ответил. Повторите попытку.");
     return data;
@@ -55,7 +59,7 @@
     retry.hidden = true;
     try {
       const data = await request(api + (search.value.trim() ? "?q=" + encodeURIComponent(search.value.trim()) : ""));
-      if (id !== version) return;
+      if (id !== version || !data) return;
       form.hidden = !data.can_create;
       byId("history").hidden = false;
       if (initial) notice("");
