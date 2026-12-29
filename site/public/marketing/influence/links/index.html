@@ -13,6 +13,9 @@
 .f label:first-child{margin-top:0}
 .f input[type=text],.f input[type=url],.f textarea,.f select{width:100%;font:inherit;font-size:14px;color:var(--ink);background:var(--page);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
 .f textarea{min-height:64px;resize:vertical}.f textarea[readonly]{color:var(--dim)}
+.f #text[lang=en]{field-sizing:content;min-height:calc(2lh + 22px)}
+#namefields{margin-top:14px;row-gap:12px;align-items:start}
+@media (max-width:560px){.f #text[lang=en]{min-height:calc(4lh + 22px)}}
 .f .two{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media (max-width:560px){.f .two{grid-template-columns:1fr}}
 .req{font-size:10px;font-weight:700;color:var(--bad);text-transform:uppercase;letter-spacing:.04em;margin-left:6px}
 .hint{font-size:12px;color:var(--dim);margin-top:5px}.hint.ok{color:var(--ok);font-weight:600}.hint.bad{color:var(--bad);font-weight:600}
@@ -81,20 +84,32 @@
           <div><label for="name">Блогер <span class="req">обязательно</span></label><input id="name" type="text" maxlength="80" placeholder="Мухаммад Алиев"></div>
           <div><label for="platform">Площадка</label><select id="platform"></select></div>
         </div>
-        <label for="gen">Как написать «Я от …» <span class="req">обязательно</span></label>
-        <input id="gen" type="text" maxlength="60" placeholder="Мухаммада">
-        <div class="hint">Имя блогера в нужном падеже, оно подставится в текст.</div>
+        <div class="two" id="namefields">
+          <div id="langbox">
+            <label for="walang">Язык сообщения</label>
+            <select id="walang"><option value="ru">Русский</option><option value="en">Английский</option></select>
+          </div>
+          <div id="ru-name">
+            <label for="gen">Как написать «Я от …» <span class="req">обязательно</span></label>
+            <input id="gen" type="text" maxlength="60" placeholder="Мухаммада">
+            <div class="hint">Имя блогера в нужном падеже, оно подставится в текст.</div>
+          </div>
+          <div id="en-name" hidden>
+            <label for="gen-en">Имя латиницей <span class="req">обязательно</span></label>
+            <input id="gen-en" type="text" lang="en" maxlength="60" placeholder="Anastasia Balabanovich">
+          </div>
+        </div>
 
         <div class="blk" id="b-wa"><h3>WhatsApp</h3>
-          <div class="two">
+          <div class="two" id="waoptions">
             <div><label for="phone">Номер</label><select id="phone"></select></div>
-            <div><label for="watpl">Текст сообщения</label><select id="watpl"></select></div>
+            <div id="watplbox"><label for="watpl">Текст сообщения</label><select id="watpl"></select></div>
           </div>
-          <textarea id="text" maxlength="200" style="margin-top:8px"></textarea>
-          <div class="hint">В 245 знаков помещается около 35 букв. «Я от Мухаммада, тренинг Команда» = 202, с фамилией уже не лезет.</div>
+          <textarea id="text" aria-label="Текст сообщения WhatsApp" maxlength="200" style="margin-top:8px"></textarea>
+          <div class="hint">Считаем всю ссылку вместе с номером, пробелами и спецсимволами после кодирования.</div>
           <div class="res"><div class="meter" id="meter"><span>Длина ссылки для сторис</span><b><span id="len">0</span> / <span id="lim">245</span></b></div><div class="bar"><i id="bar"></i></div>
           <button class="btn ghost" type="button" id="copywa" style="margin-top:4px">Копировать WA-ссылку</button> <button class="btn ghost qrb" type="button" id="qrwa" style="margin-top:4px" hidden>QR-код</button>
-          <div class="hint bad" id="over" hidden>Длиннее предела — стикер в сторис не примет. Сократите текст или подтвердите при копировании.</div></div>
+          <div class="hint bad" id="over" hidden></div></div>
         </div>
 
         <div class="blk" id="b-bot" hidden><h3>TG-бот</h3>
@@ -175,33 +190,49 @@ function copy(btn, v, label){ if (!v) return; (navigator.clipboard ? navigator.c
 var st = { tag: '', wa: '', over: false, bot: '', types: [] };
 var TAB = 'wa';
 var TABNOTE = {
-  wa: '<b>WhatsApp</b> — клиент сразу попадает в WhatsApp с готовым текстом «Я от …». Ссылка выдаётся сразу.',
+  wa: '<b>WhatsApp</b> — клиент открывает чат с готовым сообщением. Для одного тега можно создать по одной ссылке на каждом языке.',
   bot: '<b>TG-бот</b> — клиент попадает в выбранного бота (по умолчанию запасной), бот сам берёт номер и заводит сделку с меткой. Ссылка выдаётся сразу.',
   tgin: '<b>TG-входящее</b> — клиент пишет менеджеру в личный Telegram готовой фразой. Ссылку делает администратор, пришлём её вам в Telegram.'
 };
 function types(){ return [TAB]; }
 function setTab(t){ TAB = t; document.querySelectorAll('.tabs [role=tab]').forEach(function(b){ b.setAttribute('aria-selected', b.getAttribute('data-type') === t); }); $('tabnote').innerHTML = TABNOTE[t]; render(); checkPhrase(); }
 function circle(){ var c = document.querySelector('[name=circle]:checked'); return c ? c.value : ''; }
+function english(){ return $('walang').value === 'en'; }
+function enName(){ return $('gen-en').value.trim().replace(/\s+/g, ' '); }
+var ruDraft = '', enNamePattern;
 function fill(){ var g = $('gen').value.trim() || '…';
-  if ($('watpl').value !== 'custom') $('text').value = CFG.waTemplates[+$('watpl').value].replace('{имя}', g);
+  $('text').lang = $('walang').value;
+  if (english()) $('text').value = CFG.waEnTemplate.replace('{имя}', function(){ return enName() || '…'; });
+  else if ($('watpl').value !== 'custom') $('text').value = CFG.waTemplates[+$('watpl').value].replace('{имя}', g);
   if ($('tgtpl').value !== 'custom') $('phrase').value = CFG.tgTemplates[+$('tgtpl').value].replace('{имя}', g);
-  $('text').readOnly = $('watpl').value !== 'custom'; $('phrase').readOnly = $('tgtpl').value !== 'custom'; checkPhrase(); }
+  $('text').readOnly = english() || $('watpl').value !== 'custom'; $('phrase').readOnly = $('tgtpl').value !== 'custom'; checkPhrase(); }
 function render(){
   st.types = types(); ['wa','bot','tgin'].forEach(function(t){ $('b-' + t).hidden = st.types.indexOf(t) < 0; }); $('circlebox').hidden = circle() !== 'yes';
+  var en = TAB === 'wa' && english();
+  $('langbox').hidden = TAB !== 'wa'; $('namefields').classList.toggle('two', TAB === 'wa');
+  $('ru-name').hidden = en; $('en-name').hidden = !en;
+  $('watplbox').hidden = en; $('waoptions').classList.toggle('two', !en);
   var raw = $('tag').value.trim(); st.tag = normTag(raw);
   $('tagnorm').textContent = raw ? (st.tag ? (st.tag !== raw ? 'Будет сохранён как ' + st.tag : 'Тег в порядке') : 'Не понимаю тег — нужен вид ДД.ММ_Имя') : '';
   $('tagnorm').className = 'hint' + (raw ? (st.tag ? ' ok' : ' bad') : '');
-  var t = $('text').value.trim(); st.wa = t ? 'https://wa.me/' + $('phone').value + '?text=' + encodeURIComponent(t) : '';
+  var t = $('text').value.trim().replace(/\s+/g, ' ');
+  var invalidName = en && !enNamePattern.test(enName());
+  st.wa = t && !invalidName ? 'https://wa.me/' + $('phone').value + '?text=' + encodeURIComponent(t) : '';
   var n = st.wa.length; $('len').textContent = n; $('bar').style.width = Math.min(100, n / LIMIT * 100) + '%'; 
-  st.over = n > LIMIT; $('meter').className = 'meter' + (st.over ? ' over' : (t ? ' ok' : '')); $('over').hidden = !st.over;
+  st.over = n > LIMIT; $('meter').className = 'meter' + (st.over ? ' over' : (n ? ' ok' : '')); $('over').hidden = !st.over;
+  if (st.over) $('over').textContent = en ? 'Ссылка длиннее лимита на ' + (n - LIMIT) + ' зн. Сократите имя блогера.' : 'Длиннее предела — стикер в сторис не примет. Сократите текст или подтвердите при копировании.';
+  $('copywa').disabled = !st.wa || (en && st.over);
   var s = slug(st.tag); st.bot = s ? 'https://t.me/' + (($('botsel') && $('botsel').value) || CFG.bot) + '?start=' + CFG.prefix + s : ''; $('botslug').textContent = s ? CFG.prefix + s : '—';
   var yt = isYT($('platform').value);
-  [['qrwa', st.wa, '_wa'], ['qrbot', st.bot, '_bot']].forEach(function(x){ var b = $(x[0]), old = b.getAttribute('data-v') || '';
+  [['qrwa', $('copywa').disabled ? '' : st.wa, en ? '_wa_en' : '_wa'], ['qrbot', st.bot, '_bot']].forEach(function(x){ var b = $(x[0]), old = b.getAttribute('data-v') || '';
     b.hidden = !yt || !x[1]; b.setAttribute('data-v', x[1]); b.setAttribute('data-n', (st.tag || 'qr') + x[2]);
     var box = qrBox(b); if (box && (b.hidden || old !== x[1])) box.remove(); });
   var p = [];
-  if (!st.tag) p.push('тег не по формату'); if (!$('customer').value) p.push('не выбран заказчик'); if (!$('name').value.trim()) p.push('не указан блогер'); if (!$('gen').value.trim()) p.push('не заполнено «Я от …»');
-  if (st.types.indexOf('wa') >= 0 && !t) p.push('нет текста для WhatsApp'); if (st.types.indexOf('wa') >= 0 && t && !/я от/i.test(t)) p.push('в тексте нет «Я от …»');
+  if (!st.tag) p.push('тег не по формату'); if (!$('customer').value) p.push('не выбран заказчик'); if (!$('name').value.trim()) p.push('не указан блогер');
+  if (invalidName) p.push('укажите имя блогера латиницей');
+  if (en && st.over) p.push('ссылка длиннее ' + LIMIT + ' знаков');
+  if (!en && !$('gen').value.trim()) p.push('не заполнено «Я от …»');
+  if (TAB === 'wa' && !t) p.push('нет текста для WhatsApp'); if (TAB === 'wa' && !en && t && !/я от/i.test(t)) p.push('в тексте нет «Я от …»');
   if (st.types.indexOf('bot') >= 0 && circle() === 'yes' && !$('circleNote').value.trim()) p.push('не указано, где взять кружок');
   if (st.types.indexOf('tgin') >= 0 && !$('phrase').value.trim()) p.push('нет фразы для TG-входящего');
   var blocked = !ME.canCreate; $('save').disabled = blocked || p.length > 0;
@@ -219,7 +250,8 @@ function list(rows){
   $('list').innerHTML = rows.map(function(r){
     var qr = function(v, t){ return isYT(r.who) ? qrBtn(v, r.tag + '_' + t) : ''; };
     var out = '<div class="it"><span class="tagc">' + esc(r.tag) + '</span> <span class="sub" style="display:inline">' + esc(r.date) + ' · ' + esc(r.by) + '</span><div class="sub">' + esc(r.who) + '</div>';
-    if (r.wa) out += '<div class="ln"><span class="sub">WA · ' + esc(r.waLen) + ' зн. · «' + esc(r.waText) + '»</span><div class="mono">' + esc(r.wa) + '</div><button class="btn ghost cp" type="button" data-v="' + esc(r.wa) + '">Копировать</button>' + qr(r.wa, 'wa') + '</div>';
+    var waEn = String(r.types).split(',').includes('wa-en');
+    if (r.wa) out += '<div class="ln"><span class="sub">WA' + (waEn ? ' · EN' : '') + ' · ' + esc(r.waLen) + ' зн. · «' + esc(r.waText) + '»</span><div class="mono">' + esc(r.wa) + '</div><button class="btn ghost cp" type="button" data-v="' + esc(r.wa) + '">Копировать</button>' + qr(r.wa, waEn ? 'wa_en' : 'wa') + '</div>';
     if (r.bot) out += '<div class="ln"><span class="sub">TG-бот</span><div class="mono">' + esc(r.bot) + '</div><button class="btn ghost cp" type="button" data-v="' + esc(r.bot) + '">Копировать</button>' + qr(r.bot, 'bot') + '</div>';
     if (String(r.circle).indexOf('нужен') === 0) out += '<div class="ln"><span class="pill wait">Кружок в боте: ждёт администратора</span><div class="sub">' + esc(r.circle.slice(7)) + '</div>' + (ME.admin ? '<button class="btn ghost act" type="button" data-a="circle" data-row="' + r.row + '" style="margin-top:6px">Кружок добавлен</button>' : '') + '</div>';
     else if (r.circle === 'добавлен') out += '<div class="sub ln">Кружок в боте добавлен</div>';
@@ -278,18 +310,19 @@ $('f').addEventListener('submit', function(e){
   if (st.types.indexOf('wa') >= 0 && st.over && !window.confirm('WA-ссылка длиннее ' + LIMIT + ' знаков и не может использоваться в сторис Instagram.\n\nУверены, что хотите её сохранить?')) return;
   $('save').disabled = true;
   api('POST', { action: 'save', customer: $('customer').value, tag: $('tag').value, name: $('name').value, platform: $('platform').value, types: st.types, phone: $('phone').value, text: $('text').value,
+    waLang: $('walang').value, waName: english() ? enName() : '',
     phrase: $('phrase').value, circle: circle(), circleNote: $('circleNote').value, long: st.over, botKey: $('botsel').value })
     .then(function(d){
       var html = 'Записано: <b>' + esc(d.tag) + '</b>.';
       if (d.wa) html += d.crmika ? '<br>CRMika подключена. Источник — Интеграции.' : '<br>CRMika ждёт проверки. Пока не публикуйте ссылку. Повторно отправлять заявку не нужно.';
       if (d.tables === 'ошибка') html += '<br>Часть записей в таблицах требует проверки администратором.';
       var yt = isYT($('platform').value);
-      if (d.wa) html += '<br>WA (' + d.waLen + ' зн.): <span class="mono">' + esc(d.wa) + '</span>' + (yt ? qrBtn(d.wa, d.tag + '_wa') : '');
+      if (d.wa) html += '<br>WA (' + d.waLen + ' зн.): <span class="mono">' + esc(d.wa) + '</span>' + (yt ? qrBtn(d.wa, d.tag + (english() ? '_wa_en' : '_wa')) : '');
       if (d.bot) html += '<br>TG-бот: <span class="mono">' + esc(d.bot) + '</span>' + (yt ? qrBtn(d.bot, d.tag + '_bot') : '');
       if (d.waiting && d.waiting.length) html += '<br>Ждёт администратора: ' + esc(d.waiting.join(', ')) + '. Готовую ссылку пришлём в Telegram.';
       html += '<br>Нужна ещё ссылка для этого блогера — переключите вкладку, тег и имя уже заполнены. <a href="#" id="clearf">Новый блогер</a>';
       msg((d.wa && !d.crmika) || d.tables === 'ошибка' ? 'mid' : 'ok', html); $('circleNote').value = ''; fill(); render(); load();
-      var cl = $('clearf'); if (cl) cl.onclick = function(ev){ ev.preventDefault(); $('tag').value = ''; $('name').value = ''; $('gen').value = ''; fill(); render(); msg('', ''); $('tag').focus(); };
+      var cl = $('clearf'); if (cl) cl.onclick = function(ev){ ev.preventDefault(); $('tag').value = ''; $('name').value = ''; $('gen').value = ''; $('gen-en').value = ''; ruDraft = ''; $('text').value = ''; fill(); render(); msg('', ''); $('tag').focus(); };
     })
     .catch(function(e){ msg('bad', esc(e.message)); render(); });
 });
@@ -298,6 +331,15 @@ $('copybot').onclick = function(){ copy($('copybot'), st.bot, 'Копирова�
 
 load().then(function(d){
   CFG = d.config; LIMIT = CFG.limit;
+  enNamePattern = new RegExp(CFG.waEnNamePattern, 'u');
+  $('walang').onchange = function(){
+    if (english()) {
+      ruDraft = $('text').value;
+      var name = $('name').value.trim();
+      if (!enName() && enNamePattern.test(name)) $('gen-en').value = name;
+    } else $('text').value = ruDraft;
+    fill(); render();
+  };
   $('botsel').innerHTML = (CFG.bots || [{ key: CFG.bot, title: CFG.bot }]).map(function(b){ return '<option value="' + esc(b.key) + '">' + esc(b.title) + '</option>'; }).join('');
   $('botsel').onchange = function(){ render(); }; $('lim').textContent = LIMIT;
   var who = String(ME.name || '').toLowerCase();
@@ -307,7 +349,7 @@ load().then(function(d){
   $('watpl').innerHTML = CFG.waTemplates.map(function(t, i){ return '<option value="' + i + '">' + esc(t) + '</option>'; }).join('') + '<option value="custom">Свой текст</option>';
   $('tgtpl').innerHTML = CFG.tgTemplates.map(function(t, i){ return '<option value="' + i + '">' + esc(t) + '</option>'; }).join('') + '<option value="custom">Своя фраза</option>';
   ['tag','name','text','phone','phrase','circleNote','customer','platform'].forEach(function(id){ $(id).addEventListener('input', render); $(id).addEventListener('change', render); });
-  ['gen','watpl','tgtpl'].forEach(function(id){ $(id).addEventListener('input', function(){ fill(); render(); }); $(id).addEventListener('change', function(){ fill(); render(); }); });
+  ['gen','gen-en','watpl','tgtpl'].forEach(function(id){ $(id).addEventListener('input', function(){ fill(); render(); }); $(id).addEventListener('change', function(){ fill(); render(); }); });
   document.querySelectorAll('[name=circle]').forEach(function(c){ c.addEventListener('change', render); });
   document.querySelectorAll('.tabs [role=tab]').forEach(function(b){ b.addEventListener('click', function(){ setTab(b.getAttribute('data-type')); }); });
   $('phrase').addEventListener('input', checkPhrase);

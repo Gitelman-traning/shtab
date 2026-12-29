@@ -2,8 +2,8 @@
 // Переехал сюда 05.10.2026 с chat.gitelman.team/go/ (проект amo-chat).
 //
 // Заказчик (Мари, Настя, Маша) заполняет одну заявку на блогера:
-//   WhatsApp    — wa.me/<номер>?text=«Я от …, тренинг Команда». Стикер в сторис
-//                 Instagram принимает не длиннее 245 знаков (кириллица ×6). Выдаётся сразу.
+//   WhatsApp    — один тег на оба языка, отдельная фраза на каждый (wa и wa-en).
+//                 Для сторис считаем длину полной ссылки после кодирования. Лимит 245 знаков.
 //   TG-бот      — t.me/<бот>?start=git_influence_<имя латиницей><ДДММ>; бот на выбор (BOTS), по умолчанию запасной
 //                 (метка для Salebot только латиницей). Выдаётся сразу. Обязательный выбор
 //                 «кружок Паши в боте»: нужен → заявка ждёт, пока администратор добавит его в Salebot.
@@ -59,6 +59,8 @@ function useSheets(env) { WS = env.GO_WORK_SHEET_ID || WORK_SHEET_ID; DS = env.G
 const CUSTOMERS = ["Маша Кишко", "Настя Богоявленская"]; // запасной список; основной — «справочник»!D2:D (выпадающий список в B)
 const PLATFORMS = ["сторис Instagram", "пост Instagram", "Telegram-канал", "YouTube", "TikTok", "кружок / нативка", "другое"];
 const WA_TEMPLATES = ["Я от {имя}, тренинг Команда", "Я от {имя}, детали тренинга Команда", "Привет! Я от {имя}, тренинг Команда"];
+const WA_EN_TEMPLATE = 'Hi, I’m writing on the recommendation of {имя} regarding the "Team" training.';
+const WA_EN_NAME = /^\p{Script=Latin}[\p{Script=Latin}\p{M} .’'–-]{0,59}$/u;
 const TGIN_TEMPLATES = [
   "Здравствуйте 👋🏻 Я от {имя}, меня заинтересовал тренинг «Команда», поделитесь деталями",
   "Здравствуйте 👋🏻 Я от {имя}, хочу узнать детали тренинга «Команда» в Стамбуле",
@@ -289,11 +291,20 @@ async function findRequest(sa, row, hash) {
   if (!x && hash) { for (const r of rows) if ((await amoHash(view(r).tag, view(r).types)) === hash) { x = r; break; } }
   return x;
 }
+// У двух языков разные фразы, но одна строка тега и заказчика. В старой
+// комбинированной заявке может также быть отдельная строка для TG-бота.
+function waDirectoryRef(r) {
+  return r.wa && /Лист1 и справочник \((Лист1!F\d+, справочник!B\d+)\)/.exec(r.tables)?.[1];
+}
 // Удаление заявки: очищаем то, что она записала в рабочие таблицы (ячейки, не строки — иначе сдвинется
 // связка Лист1!F ↔ справочник через IMPORTRANGE), и убираем строку из реестра «Заявки».
 async function deleteRequest(env, sa, x) {
   const r = view(x), cleared = [];
-  const locs = String(r.tables || "");
+  let locs = String(r.tables || "");
+  const ref = waDirectoryRef(r);
+  if (ref && (await readRows(sa)).map(view).some(other => other.row !== r.row && other.tag === r.tag && waDirectoryRef(other) === ref)) {
+    locs = locs.replace(ref, "");
+  }
   const ranges = { [WS]: [], [DS]: [] };
   for (const m of locs.matchAll(/Лист1!F(\d+)/g)) ranges[WS].push(`'${LIST1}'!C${m[1]}`, `'${LIST1}'!F${m[1]}`);
   for (const m of locs.matchAll(/справочник!B(\d+)/g)) ranges[DS].push(`'${DIR_TAB}'!B${m[1]}`);
@@ -301,7 +312,7 @@ async function deleteRequest(env, sa, x) {
   // старые заявки не помнят строку в реестре фраз — ищем по тегу и тексту
   if (!/фразы!A/.test(locs) && (r.waText || r.phrase)) {
     const d = await sheets(sa, WS, "GET", `/values/${q(PHRASES_TAB)}!A1:D`);
-    (d.values || []).forEach((v, i) => { if (v[3] === r.tag && (v[1] === r.waText || v[1] === r.phrase)) ranges[WS].push(`'${PHRASES_TAB}'!A${i + 1}:F${i + 1}`); });
+    (d.values || []).forEach((v, i) => { if (v[3] === r.tag && v[1] && (v[1] === r.waText || v[1] === r.phrase)) ranges[WS].push(`'${PHRASES_TAB}'!A${i + 1}:F${i + 1}`); });
   }
   for (const [id, list] of Object.entries(ranges)) if (list.length) { await sheets(sa, id, "POST", "/values:batchClear", { ranges: list }); cleared.push(...list); }
   phrasesCache.at = 0;
@@ -378,7 +389,7 @@ export async function onRequestGet({ request, env }) {
   return json({
     ok: true,
     me: { name: user.name || user.login, login: user.login, admin: isAdmin(user), canCreate: user.role !== "viewer" && user.login !== "shared" && !!sa },
-    config: { customers: sa ? await customers(sa) : CUSTOMERS, limit: LIMIT, bot: BOT, bots: BOTS, prefix: BOT_PREFIX, phones: PHONES, platforms: PLATFORMS, waTemplates: WA_TEMPLATES, tgTemplates: TGIN_TEMPLATES, telegram: !!(env.TG_BOT_TOKEN && adminChat(env)) },
+    config: { customers: sa ? await customers(sa) : CUSTOMERS, limit: LIMIT, bot: BOT, bots: BOTS, prefix: BOT_PREFIX, phones: PHONES, platforms: PLATFORMS, waTemplates: WA_TEMPLATES, waEnTemplate: WA_EN_TEMPLATE, waEnNamePattern: WA_EN_NAME.source, tgTemplates: TGIN_TEMPLATES, telegram: !!(env.TG_BOT_TOKEN && adminChat(env)) },
     sheetUrl: `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`, tab: TAB,
     sheetError, extError, serviceAccount: sa ? sa.client_email : "",
     rows: rows.slice(-60).reverse(),
@@ -410,14 +421,22 @@ export async function onRequestPost({ request, env }) {
     const who = [name, platform].filter(Boolean).join(", ");
     if (!types.length) return bad("Выберите хотя бы один тип ссылки");
 
+    const waLang = b.waLang ?? "ru";
     let waText = "", wa = "", waLen = "", bot = "", phrase = "", circle = "", botDef = null;
     if (types.includes("wa")) {
       const phone = String(b.phone || "").replace(/\D/g, "");
       if (!PHONES.some((p) => p.value === phone)) return bad("Выберите номер WhatsApp из списка");
-      waText = String(b.text || "").trim().replace(/\s+/g, " ").slice(0, 200);
+      if (waLang !== "ru" && waLang !== "en") return bad("Выберите язык сообщения WhatsApp");
+      waText = String(b.text || "").trim().replace(/\s+/g, " ");
       if (!waText) return bad("Нужен текст сообщения для WhatsApp");
-      if (!/я от/i.test(waText)) return bad("В тексте WhatsApp должно быть «Я от …» с именем блогера");
+      if (waText.length > 200) return bad("Сократите сообщение WhatsApp до 200 знаков");
+      if (waLang === "en") {
+        const waName = String(b.waName || "").trim().replace(/\s+/g, " ");
+        if (!WA_EN_NAME.test(waName)) return bad("Укажите имя блогера латиницей");
+        if (waText !== WA_EN_TEMPLATE.replace("{имя}", waName)) return bad("Проверьте английский текст WhatsApp и имя блогера");
+      } else if (!/я от/i.test(waText)) return bad("В тексте WhatsApp должно быть «Я от …» с именем блогера");
       wa = waLink(phone, waText); waLen = wa.length;
+      if (waLang === "en" && waLen > LIMIT) return bad("WA-ссылка длиннее " + LIMIT + " знаков. Сократите имя блогера.");
       if (wa.length > LIMIT && !b.long) return bad(`WA-ссылка ${wa.length} знаков, предел ${LIMIT} для сторис — сократите текст или подтвердите`);
     }
     if (types.includes("bot")) {
@@ -439,11 +458,14 @@ export async function onRequestPost({ request, env }) {
 
     const rows = await readRows(sa);
     const views = rows.map(view);
-    // Один тег — разные типы ссылок можно (вкладки на странице), тот же тип повторно — нет.
-    const TYPE_NAME = { wa: "WhatsApp", bot: "TG-бот", tgin: "TG-входящее" };
-    const dupTag = views.find((r) => r.tag.toLowerCase() === tag.toLowerCase() && types.some((t) => String(r.types).split(",").includes(t)));
+    // Старые заявки остаются wa. Новый тип отличает английский вариант в реестре и кнопках администратора.
+    const variants = types.map(t => t === "wa" && waLang === "en" ? "wa-en" : t);
+    const storedTypes = variants.join(",");
+    const TYPE_NAME = { wa: "WhatsApp", "wa-en": "WhatsApp на английском", bot: "TG-бот", tgin: "TG-входящее" };
+    const sameTag = views.filter(r => r.tag.toLowerCase() === tag.toLowerCase());
+    const dupTag = sameTag.find(r => variants.some(t => r.types.split(",").includes(t)));
     if (dupTag) {
-      const t = types.find((x) => String(dupTag.types).split(",").includes(x));
+      const t = variants.find(x => dupTag.types.split(",").includes(x));
       return bad(`${TYPE_NAME[t]} для тега ${tag} уже выдан ${dupTag.date} (${dupTag.by}) — возьмите другой день или имя`);
     }
     if (phrase) { const c = await phraseConflict(sa, phrase, rows); if (c) return bad("Фраза не подходит: " + c); }
@@ -452,6 +474,10 @@ export async function onRequestPost({ request, env }) {
 
     const customer = String(b.customer || "").trim();
     if (!(await customers(sa)).includes(customer)) return bad("Выберите заказчика из списка");
+    const sibling = wa && sameTag.find(r => r.wa);
+    const sharedRef = sibling && waDirectoryRef(sibling);
+    if (sibling && (sibling.by !== customer || sibling.tag !== tag)) return bad("Для второго языка укажите тот же тег и заказчика: " + sibling.tag + ", " + sibling.by);
+    if (sibling && !sharedRef) return bad("Сначала проверьте запись тега и заказчика в первой заявке WhatsApp");
     const by = customer;
     const waiting = [types.includes("tgin") ? "ссылку TG" : "", circle.startsWith("нужен") ? "кружок" : ""].filter(Boolean);
     const status = waiting.length ? "ждёт: " + waiting.join(", ") : "выдано";
@@ -459,13 +485,13 @@ export async function onRequestPost({ request, env }) {
     // Only the separate TG-incoming workflow still needs its original manual task.
     const needAmo = !!phrase;
     const ap = await sheets(sa, SHEET_ID, "POST", `/values/${q(TAB)}!A1:${LAST}1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-      { values: [[fmtMsk(Date.now()), tag, by, who, types.join(","), waText, wa, waLen, bot, phrase, "", status, waiting.length ? "" : by, "", circle, user.login, wa ? crmPending : "", needAmo ? AMO_WAIT : ""]] });
+      { values: [[fmtMsk(Date.now()), tag, by, who, storedTypes, waText, wa, waLen, bot, phrase, "", status, waiting.length ? "" : by, "", circle, user.login, wa ? crmPending : "", needAmo ? AMO_WAIT : ""]] });
     const newRow = Number((/!A(\d+)/.exec((ap.updates && ap.updates.updatedRange) || "") || [])[1] || 0);
-    await audit(env, user.login, "influence.links.save", tag, types.join(","));
+    await audit(env, user.login, "influence.links.save", tag, storedTypes);
 
     const steps = [];
     if (wa) steps.push(["реестр фраз", () => appendPhrase(sa, waText, tag, String(b.phone || "").replace(/\D/g, ""), wa)],
-                       ["Лист1 и справочник", () => appendList1(sa, tag, customer)]);
+                       ["Лист1 и справочник", () => sharedRef || appendList1(sa, tag, customer)]);
     if (bot) steps.push(["Лист1 и справочник (бот)", () => appendList1(sa, botSlug(tag), customer)]);
     if (phrase) steps.push(["реестр фраз (TG-входящее)", () => appendPhrase(sa, phrase, tag)]);
     // Запасной бот: передаём имя блогера для приветствия.
@@ -483,7 +509,7 @@ export async function onRequestPost({ request, env }) {
     if (wa || phrase) phrasesCache.at = 0;
     const sync = (wa || phrase) ? await syncInfluence(env, { tag, wa, waText, phrase }) : null;
     const note = [wt.done.length && "записано: " + wt.done.join("; "), wt.failed.length && "ошибка: " + wt.failed.join("; ")].filter(Boolean).join(" · ");
-    const after = (await readRows(sa)).map(view).filter((r) => r.tag === tag && r.types === types.join(",")).pop();
+    const after = (await readRows(sa)).map(view).filter((r) => r.tag === tag && r.types === storedTypes && r.waText === waText).pop();
     if (after) await updateCells(sa, after.row, { "Рабочие таблицы": wa ? markSync(note, sync) : note });
     if (wt.failed.length) await tgSend(env, adminChat(env), `Инфлюенс ${tag}: не удалось записать в рабочие таблицы — ${wt.failed.join("; ")}`);
 
@@ -501,7 +527,7 @@ export async function onRequestPost({ request, env }) {
         + (waiting.length ? "\nВыдать: " + new URL(request.url).origin + "/marketing/influence/links/" : "");
       const amoText = needAmo ? "\n\nЗавести в amo: триггер «текст сообщения = " + (phrase || waText) + "» · воронка 08733326 · статус 70705174 → источник «интеграции», тег " + tag : "";
       const text = parts.join("\n\n———\n\n") + amoText + "\n\n" + footer;
-      if (needAmo && newRow) await tgButtons(env, adminChat(env), text, amoKeyboard("wait", newRow, await amoHash(tag, types.join(","))));
+      if (needAmo && newRow) await tgButtons(env, adminChat(env), text, amoKeyboard("wait", newRow, await amoHash(tag, storedTypes)));
       else await tgSend(env, adminChat(env), text);
     }
     return json({ ok: true, tag, wa, waLen, bot, waiting, crmika: wa ? sync : null, tables: wt.failed.length ? "ошибка" : "ok" });
