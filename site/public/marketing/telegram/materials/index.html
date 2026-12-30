@@ -44,11 +44,13 @@
 .prev{background:var(--soft);border-radius:12px;padding:12px;font-size:13.5px;white-space:pre-wrap;margin-top:6px}
 .furow{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:6px}
 .furow .top{display:grid;grid-template-columns:90px 130px 1fr 32px;gap:6px}
+.furow .top>*{min-width:0}
+.furow .fu-poll[aria-invalid=true]{border-color:var(--bad)}
 .furow textarea{min-height:56px;margin-top:6px}
 .f input[type=number]{width:100%;font:inherit;font-size:14px;color:var(--ink);background:var(--page);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .f details>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--dim);margin-top:12px}
 #mcard.editing{border-color:var(--gold-b)}
-@media (max-width:560px){.furow .top{grid-template-columns:70px 1fr 32px}.furow .top input[type=text]{grid-column:1/-1;grid-row:2}}
+@media (max-width:560px){.furow .top{grid-template-columns:70px 1fr 32px}.furow .top input[type=text],.furow .fu-poll{grid-column:1/-1;grid-row:2}}
 .post-step{margin:20px 0 0;padding-top:14px;border-top:1px solid var(--line)}
 .post-step h3{font-size:14px;margin:0 0 10px}
 .post-step img,#post-preview img{display:block;max-width:100%;max-height:230px;object-fit:contain;border-radius:8px}
@@ -217,16 +219,38 @@ function readButtons(){
   return rows.length ? rows : null;
 }
 // Сообщения после файла: {after_min, text | material | poll}. Поля, которых в форме нет (кнопки у текста), сохраняем как были.
+function fillFollowupPoll(select, value){
+  select.replaceChildren(new Option(polls.length ? "Выберите опрос" : "Нет опросов", ""));
+  polls.forEach(function(p){
+    select.add(new Option(p.title && p.title !== p.key ? p.title + " (" + p.key + ")" : p.key, p.key));
+  });
+  if (value && !polls.some(function(p){ return p.key === value; })) {
+    select.add(new Option("Опрос не найден (" + value + ")", value));
+  }
+  select.value = value;
+}
 function fuRow(f){
   var div = document.createElement("div"); div.className = "furow"; div._f = f || {};
   var kind = f && f.poll ? "poll" : f && f.material ? "material" : "text";
   div.innerHTML = '<div class="top"><input type="number" min="0.1" step="any" title="через сколько минут" value="' + esc(f ? f.after_min : 30) + '">'
     + '<select><option value="text">текст</option><option value="material">материал</option><option value="poll">опрос</option></select>'
-    + '<input type="text" placeholder="ключ материала или опроса" value="' + esc(f ? (f.material || f.poll || "") : "") + '">'
+    + '<input type="text" placeholder="ключ материала" value="' + esc(f && f.material || "") + '">'
+    + '<select class="fu-poll" aria-label="Опрос после выдачи"></select>'
     + '<button type="button" class="btn ghost" title="убрать">×</button></div>'
+    + '<div class="hint bad fu-warning" role="alert" hidden></div>'
     + '<textarea placeholder="Текст сообщения">' + esc(f && f.text || "") + '</textarea>';
   var sel = div.querySelector("select"), key = div.querySelector(".top input[type=text]"), ta = div.querySelector("textarea");
-  function sync(){ key.hidden = sel.value === "text"; ta.hidden = sel.value === "material"; ta.placeholder = sel.value === "poll" ? "Текст перед опросом (необязательно)" : "Текст сообщения"; }
+  var poll = div.querySelector(".fu-poll");
+  fillFollowupPoll(poll, f && f.poll || "");
+  function sync(){
+    key.hidden = sel.value !== "material";
+    poll.hidden = sel.value !== "poll";
+    poll.removeAttribute("aria-invalid");
+    div.querySelector(".fu-warning").hidden = true;
+    ta.hidden = sel.value === "material";
+    ta.placeholder = sel.value === "poll" ? "Текст перед опросом (необязательно)" : "Текст сообщения";
+  }
+  poll.onchange = sync;
   sel.value = kind; sel.onchange = sync; sync();
   div.querySelector("button").onclick = function(){ div.remove(); fuSum(); };
   document.getElementById("fus").appendChild(div);
@@ -237,7 +261,17 @@ function readFollowups(){
   document.querySelectorAll("#fus .furow").forEach(function(r, i){
     var min = Number(r.querySelector("input[type=number]").value), k = r.querySelector("select").value,
       v = r.querySelector(".top input[type=text]").value.trim(), t = r.querySelector("textarea").value.trim();
-    if (k === "text" && !t || k !== "text" && !v) return;   // пустую строку просто пропускаем
+    if (k === "poll") {
+      var poll = r.querySelector(".fu-poll");
+      v = poll.value;
+      if (!v || !polls.some(function(p){ return p.key === v; })) {
+        var error = new Error(!polls.length ? "Сначала создайте опрос на вкладке «Опросы»." :
+          v ? "Этот опрос недоступен. Выберите другой опрос." : "Выберите опрос из списка или удалите эту строку.");
+        error.field = poll;
+        throw error;
+      }
+    }
+    if (k === "text" && !t || k === "material" && !v) return;
     if (!(min > 0)) { bad = "сообщение после файла " + (i + 1) + ": укажите, через сколько минут"; return; }
     var f = { after_min: min };
     if (k === "text") { f.text = t; if (r._f.buttons && !r._f.material && !r._f.poll) f.buttons = r._f.buttons; }
@@ -271,7 +305,10 @@ function syncCond(){
 mf.condition.onchange = syncCond; mf.qual.onchange = syncCond;
 mf.text.oninput = function(){ var n = mf.text.value.length, el = document.getElementById("tlen"); el.textContent = n + (n > 1024 ? " знаков — длиннее 1024: файл уйдёт без подписи, текст следом" : " / 1024 под файлом"); el.className = "hint" + (n > 4000 ? " bad" : ""); };
 function fillPolls(){
+  var selected = mf.poll_key.value;
   mf.poll_key.innerHTML = polls.map(function(p){ return '<option value="' + esc(p.key) + '">' + esc(p.title || p.key) + '</option>'; }).join("") || '<option value="">сначала создайте опрос</option>';
+  if (selected) mf.poll_key.value = selected;
+  document.querySelectorAll("#fus .fu-poll").forEach(function(select){ fillFollowupPoll(select, select.value); });
 }
 // Поток распознаёт ключ материала без префикса file_.
 function link(key){
@@ -354,7 +391,17 @@ document.getElementById("mnew").onclick = function(){ editMaterial(null, true); 
 document.getElementById("mcancel").onclick = function(){ editMaterial(editingRow, true); };
 mf.onsubmit = async function(e){
   e.preventDefault();
-  var followups; try { followups = readFollowups(); } catch (err) { return say(false, err.message); }
+  var followups;
+  try { followups = readFollowups(); } catch (err) {
+    if (!err.field) return say(false, err.message);
+    document.getElementById("fuwrap").open = true;
+    var warning = err.field.closest(".furow").querySelector(".fu-warning");
+    warning.textContent = err.message;
+    warning.hidden = false;
+    err.field.setAttribute("aria-invalid", "true");
+    err.field.focus();
+    return;
+  }
   var subscription = mf.sub_enabled.checked && mf.delivery_mode.value !== "post";
   var channel = mf.sub_channel.value.trim();
   if (subscription && !channel) return say(false, "Укажите канал для проверки подписки");
